@@ -34,6 +34,7 @@ select option{background:#11161f}
 button:hover,select:hover{background:rgba(255,255,255,.13)}
 button:focus-visible,select:focus-visible{outline:2px solid var(--green);outline-offset:2px}
 button[aria-pressed=false]{color:var(--dim)}
+#sound.warn{color:#1a0f00;background:#ffc861;border-color:transparent}
 .hidden{display:none!important}
 #intro{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at center,rgba(6,8,12,.35),rgba(6,8,12,.8))}
 .card{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:clamp(22px,4vw,36px);backdrop-filter:blur(14px);box-shadow:0 30px 80px rgba(0,0,0,.5)}
@@ -75,6 +76,7 @@ h1 span{background:linear-gradient(90deg,var(--green),var(--pink));-webkit-backg
         <option value="free">Free (no snapping)</option>
       </select>
     </label>
+    <button id="sound" class="warn" aria-pressed="false" title="Turn sound on">Tap for sound</button>
     <button id="skel" aria-pressed="true" title="Show or hide the hand tracking dots">Hand dots</button>
     <button id="undo" title="Remove the last string (Z)">Undo</button>
     <button id="clear" title="Remove all strings (X)">Clear</button>
@@ -125,13 +127,31 @@ function initAudio(){
   if(AC)return;
   const C=window.AudioContext||window.webkitAudioContext;if(!C)return;
   AC=new C();
+  AC.onstatechange=syncSound;
   const comp=AC.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=4;comp.connect(AC.destination);
   master=AC.createGain();master.gain.value=.8;master.connect(comp);
   const conv=AC.createConvolver(),n=AC.sampleRate*2.2|0,ir=AC.createBuffer(2,n,AC.sampleRate);
   for(let c=0;c<2;c++){const d=ir.getChannelData(c);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}
   conv.buffer=ir;const wet=AC.createGain();wet.gain.value=.22;conv.connect(wet);wet.connect(comp);wetIn=conv;
 }
-function ensureAudio(){initAudio();if(AC&&AC.state!=='running')AC.resume().catch(()=>{})}
+// iPhone: route web audio as media so it plays even with the Silent switch on
+let silentEl=null;
+const SILENT_WAV='data:audio/wav;base64,UklGRkQDAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YSADAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==';
+function ensureAudio(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(_){}
+  initAudio();if(!AC)return;
+  if(AC.state!=='running')AC.resume().then(syncSound).catch(()=>{});
+  try{const b=AC.createBuffer(1,1,AC.sampleRate),s=AC.createBufferSource();s.buffer=b;s.connect(AC.destination);s.start()}catch(_){}
+  if(!silentEl){silentEl=new Audio(SILENT_WAV);silentEl.loop=true;silentEl.setAttribute('playsinline','')}
+  silentEl.play().catch(()=>{});
+  syncSound();
+}
+function syncSound(){
+  const b=document.getElementById('sound');if(!b)return;
+  const on=!!AC&&AC.state==='running';
+  b.textContent=on?'Sound on':'Tap for sound';b.classList.toggle('warn',!on);b.setAttribute('aria-pressed',on);
+}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC&&AC.state!=='running')syncSound()});
 function pluckBuffer(f){
   const key=Math.round(f*10);if(cache.has(key))return cache.get(key);
   const sr=AC.sampleRate,t60=clamp(2.6-f/600,.7,2.6),len=sr*Math.min(t60+.3,2.9)|0;
@@ -324,7 +344,7 @@ function frame(now){
 // ---------- UI ----------
 let hintT=0,hintText='';
 function updateHint(now){
-  if(mode==='intro'||now-hintT<250)return;hintT=now;
+  if(mode==='intro'||now-hintT<250)return;hintT=now;syncSound();
   let t;
   if(mode==='camera'){
     const seen=tracks.filter(x=>x.pts).length;
@@ -358,6 +378,8 @@ $('startCam').addEventListener('click',async()=>{
   try{await loadModel()}catch(e){setStatus('Couldn\'t load hand tracking. Check your internet connection and try again.',true);b.disabled=false;return}
   setStatus('');enter('camera');
 });
+$('sound').addEventListener('click',()=>{ensureAudio();setTimeout(()=>{syncSound();playNote(mtof(67),.6,W/2)},80)});
+addEventListener('touchend',()=>{if(mode!=='intro'&&(!AC||AC.state!=='running'))ensureAudio()},{passive:true});
 $('scale').addEventListener('change',e=>{scaleKey=e.target.value;retune()});
 $('skel').addEventListener('click',e=>{showSkel=!showSkel;e.currentTarget.setAttribute('aria-pressed',showSkel)});
 $('undo').addEventListener('click',()=>{strings.pop()});
