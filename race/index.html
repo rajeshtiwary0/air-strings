@@ -544,7 +544,7 @@ function mKick(t){const o=AC.createOscillator(),g=AC.createGain();o.frequency.se
 function mDhol(t,f){const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(f*.6,t+.16);g.gain.setValueAtTime(.32,t);g.gain.exponentialRampToValueAtTime(.001,t+.22);o.connect(g);g.connect(musicG);o.start(t);o.stop(t+.24)}
 function bpmNow(){let b=night?108:118;if(state==='race'&&timeLeft<12)b+=(12-timeLeft)*5.5;return Math.min(b,184)}
 function musicSched(){
-  if(!mus.playing||!audioOn())return;
+  if(!mus.playing||!audioOn()||diwali())return;
   if(mus.next<AC.currentTime)mus.next=AC.currentTime+.02;
   while(mus.next<AC.currentTime+.12){
     const t=mus.next,st=mus.step%64,s16=st%16,ch=PROG[trackKey][Math.floor(st/16)],sd=60/bpmNow()/4,urg=state==='race'&&timeLeft<12;
@@ -976,6 +976,79 @@ function drawCanopy(s,now){
     for(let i=0;i<pts.length;i++){const on=chase?((now/220-i*.3)%3+3)%3<2:((now/700+i*.53+s.i*.17)%1)>.08;ctx.globalAlpha=fog*(on?.95:.3);ctx.fillStyle=(chase?CHASE:WARM)[(i+s.i)%(chase?6:5)];ctx.fillRect(pts[i][0]-dot,pts[i][1]-dot,dot*2,dot*2)}}
   ctx.restore();
 }
+// ---------- Diwali soundscape: physically-modelled crackers, fireworks, street reverb, crowd and temple bells ----------
+// Real recordings can't ship with the game here, so every sound is built from how the real one behaves:
+// a blast is a sharp pressure spike (N-wave) + a short broadband burst, and the street's walls give it slap-back echoes and a long tail.
+const DS={ready:false},dsNear={hiss:0,hpan:0,bazaar:false};
+function dsInit(){
+  if(DS.ready||!AC)return;const sr=AC.sampleRate;
+  // street-canyon reverb: early reflections off buildings, then a darkening diffuse tail
+  const len=Math.floor(sr*3.2),ir=AC.createBuffer(2,len,sr);
+  for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);let lp=0;
+    for(let i=0;i<len;i++){const t=i/sr,k=Math.min(.95,.25+t*.35);lp=lp*k+(Math.random()*2-1)*(1-k);d[i]=lp*Math.exp(-t*2.2)*1.6}
+    for(const[ms,g]of[[19,.7],[37,.5],[58,.45],[83,.35],[121,.3],[166,.25],[230,.2],[310,.14],[420,.1]]){const j=Math.floor(ms/1000*sr*(ch?1.07:1));if(j<len)d[j]+=g*(ch?.85:1)*(Math.random()<.5?-1:1)}}
+  DS.verb=AC.createConvolver();DS.verb.buffer=ir;DS.wet=AC.createGain();DS.wet.gain.value=.55;DS.verb.connect(DS.wet);DS.wet.connect(master);
+  DS.dry=AC.createGain();DS.dry.gain.value=1;DS.dry.connect(master);
+  // blast impulses: N-wave + enveloped noise, a few variants of each size
+  const mk=(dur,fn)=>{const n=Math.floor(sr*dur),b=AC.createBuffer(1,n,sr),d=b.getChannelData(0);fn(d,sr);return b};
+  DS.blast=[];for(let v=0;v<6;v++){const size=v/5;
+    DS.blast.push(mk(.5+size*.4,(d,sr)=>{const nw=Math.floor(sr*(.0025+size*.006));let lp=0;
+      for(let i=0;i<d.length;i++){const t=i/sr;let x=0;
+        if(i<nw)x+=1-2*i/nw;                                      // the N-wave pressure spike
+        const env=Math.exp(-t/(.012+size*.03))+.25*Math.exp(-t/(.08+size*.12));
+        lp=lp*.35+(Math.random()*2-1)*.65;x+=lp*env*.9;            // crackly broadband burst
+        x+=Math.sin(2*Math.PI*(55+20*(1-size))*t)*Math.exp(-t/(.05+size*.1))*.5*size;   // body thump for big ones
+        d[i]=Math.tanh(x*1.6)}}))}
+  DS.pop=[];for(let v=0;v<5;v++)DS.pop.push(mk(.09,(d,sr)=>{const nw=Math.floor(sr*.0012);for(let i=0;i<d.length;i++){const t=i/sr;d[i]=Math.tanh(((i<nw?1-2*i/nw:0)+(Math.random()*2-1)*Math.exp(-t/.007))*1.4)}}));
+  DS.click=mk(.006,(d,sr)=>{for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/sr/.0012)});
+  // fountain (anar) roar: hissy spray with tiny crackles, looped
+  DS.hissBuf=mk(2,(d,sr)=>{let a=0,b=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;a=.97*a+.03*w;b=w-a;d[i]=b*.6+(Math.random()<.002?(Math.random()*2-1)*2.5:0)}});
+  const hs=AC.createBufferSource();hs.buffer=DS.hissBuf;hs.loop=true;const hf=AC.createBiquadFilter();hf.type='bandpass';hf.frequency.value=3200;hf.Q.value=.6;
+  DS.hissG=AC.createGain();DS.hissG.gain.value=0;DS.hissP=AC.createStereoPanner?AC.createStereoPanner():null;
+  hs.connect(hf);hf.connect(DS.hissG);if(DS.hissP){DS.hissG.connect(DS.hissP);DS.hissP.connect(DS.dry)}else DS.hissG.connect(DS.dry);hs.start();
+  // crowd: a festival street murmur (several voice-band noises with syllable-rate swells)
+  DS.crowdG=AC.createGain();DS.crowdG.gain.value=0;DS.crowdG.connect(DS.dry);const cs=AC.createBufferSource();cs.buffer=noiseBuf;cs.loop=true;DS.crowdBands=[];
+  for(const[f,q]of[[280,3],[520,4],[900,5],[1600,6],[2600,6]]){const bp=AC.createBiquadFilter();bp.type='bandpass';bp.frequency.value=f;bp.Q.value=q;const g=AC.createGain();g.gain.value=.2;cs.connect(bp);bp.connect(g);g.connect(DS.crowdG);DS.crowdBands.push(g)}
+  const cv=AC.createGain();cv.gain.value=.25;DS.crowdG.connect(cv);cv.connect(DS.verb);cs.start();
+  DS.ready=true;DS.nextBell=0;DS.nextCrowd=0;
+}
+// play a buffer with distance (0 near … 1+ far) and stereo position
+function dsPlay(buf,t,vol,pan,dist,rate,cut){
+  const s=AC.createBufferSource();s.buffer=buf;s.playbackRate.value=rate||1;
+  const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=Math.min(cut||18000,18000/(1+dist*dist*6));   // air soaks up the highs with distance
+  const g=AC.createGain();g.gain.value=vol/(1+dist*2.5);let out=g;
+  if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=clamp(pan,-1,1);g.connect(p);out=p}
+  s.connect(f);f.connect(g);out.connect(DS.dry);
+  const ws=AC.createGain();ws.gain.value=vol*(.25+Math.min(1,dist)*.6);g.connect(ws);ws.connect(DS.verb);   // far sounds are mostly echo
+  s.start(t+dist*.35);   // sound arrives late from far away
+}
+const dsOK=()=>audioOn()&&diwali()&&(dsInit(),DS.ready);
+// a single cracker: size 0 (small) … 1 (atom bomb)
+function dsBang(size,pan,dist,delay){if(!dsOK())return;const t=AC.currentTime+(delay||0);dsPlay(DS.blast[Math.min(5,Math.round(size*5))],t,.55+size*.5,pan,dist,.92+Math.random()*.16)}
+// a ladi (cracker string): hundreds of small pops in a rattling, uneven burst
+function dsLadi(n,pan,dist,delay){if(!dsOK())return;let t=AC.currentTime+.02+(delay||0);
+  for(let i=0;i<n;i++){dsPlay(DS.pop[i%5],t,.35+Math.random()*.25,pan+(Math.random()-.5)*.2,dist,.8+Math.random()*.5);t+=.018+Math.random()*.05+(Math.random()<.06?.15:0)}}
+// aerial shell: launch whoosh, then the boom, then (for glitter) a long crackle
+function dsShell(pan,dist,kind,delay){if(!dsOK())return;const t=AC.currentTime+(delay||0);
+  dsPlay(DS.blast[4+(Math.random()<.5?1:0)],t,.9,pan,dist+.3,.55+Math.random()*.15,1800);
+  if(kind==='glitter'||kind==='willow'||kind==='chrys'){let u=t+.45+dist*.35;const n=kind==='glitter'?90:45;for(let i=0;i<n;i++){dsPlay(DS.click,u,.18+Math.random()*.2,pan+(Math.random()-.5)*.6,dist+.2,.7+Math.random()*.8);u+=Math.random()*.03}}}
+function dsLaunch(pan,dist){if(!dsOK())return;const t=AC.currentTime,s=AC.createBufferSource();s.buffer=noiseBuf;const bp=AC.createBiquadFilter();bp.type='bandpass';bp.Q.value=4;
+  bp.frequency.setValueAtTime(700,t);bp.frequency.exponentialRampToValueAtTime(2600,t+1.1);const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.12/(1+dist*2),t+.15);g.gain.exponentialRampToValueAtTime(.001,t+1.1);
+  let out=g;if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p}s.connect(bp);bp.connect(g);out.connect(DS.dry);s.start(t,Math.random()*.4,1.2)}
+// temple bell (ghanti) rung during evening aarti: inharmonic bronze partials, rung quickly for a few seconds
+function dsBell(pan,dist){if(!dsOK())return;const t0=AC.currentTime,base=1150+Math.random()*500,strikes=10+(Math.random()*14|0);
+  for(let k=0;k<strikes;k++){const t=t0+k*(.16+Math.random()*.04);for(const[r,a,dcy]of[[1,1,1.6],[2.32,.6,1],[4.25,.35,.6],[6.63,.22,.4],[9.38,.12,.25]]){
+    const o=AC.createOscillator(),g=AC.createGain();o.frequency.value=base*r*(1+(Math.random()-.5)*.004);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(a*.05/(1+dist*2),t+.003);g.gain.exponentialRampToValueAtTime(.0001,t+dcy);
+    let out=g;if(AC.createStereoPanner){const p=AC.createStereoPanner();p.pan.value=pan;g.connect(p);out=p}o.connect(g);out.connect(DS.dry);const w=AC.createGain();w.gain.value=.6;out.connect(w);w.connect(DS.verb);o.start(t);o.stop(t+dcy+.05)}}}
+// per-frame: crowd swell, fountain roar from the nearest anar/chakri, distant crackers, bells
+function dsTick(now,near){
+  if(!dsOK()){if(DS.ready){DS.crowdG.gain.value=0;DS.hissG.gain.value=0}return}
+  const t=AC.currentTime,live=state==='race'||state==='title'||state==='count';
+  DS.crowdG.gain.setTargetAtTime(live&&musicOn?(trackKey==='marine'?.06:.09)*(near.bazaar?1.6:1):0,t,.4);
+  if(now>DS.nextCrowd){DS.nextCrowd=now+120+Math.random()*220;for(const g of DS.crowdBands)g.gain.setTargetAtTime(.08+Math.random()*.35,t,.08)}
+  DS.hissG.gain.setTargetAtTime(live&&near.hiss?near.hiss*.22:0,t,.12);if(DS.hissP)DS.hissP.pan.setTargetAtTime(clamp(near.hpan||0,-1,1),t,.1);
+  if(live&&musicOn&&now>DS.nextBell){const first=!DS.nextBell;DS.nextBell=now+9000+Math.random()*16000;if(!first)dsBell((Math.random()-.5)*1.4,.6+Math.random()*.8)}
+}
 // fireworks over the skyline (screen space, behind the road)
 const FW={list:[],next:0,last:0,amb:0};
 function noiseAt(t0,dur,cut,vol){if(!audioOn())return;const n=AC.createBufferSource(),f=AC.createBiquadFilter(),g=AC.createGain();n.buffer=noiseBuf;f.type='lowpass';f.frequency.value=cut;g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.001,t0+dur);n.connect(f);f.connect(g);g.connect(master);n.start(t0,Math.random()*.4,dur+.05)}
@@ -984,16 +1057,17 @@ function bang(vol,delay){if(!audioOn())return;const t=AC.currentTime+(delay||0);
 function fireworks(hz,now){
   const dt=Math.min(.05,(now-(FW.last||now))/1000);FW.last=now;const sc=H/720,live=state==='race'||state==='title'||state==='count';
   if(now>FW.next&&FW.list.length<(lite?6:16)){FW.next=now+(lite?600:200)+Math.random()*800;const yb=hz*(.1+Math.random()*.55),kinds=['peony','willow','chrys','ring','glitter','peony'];
-    FW.list.push({u:Math.random(),y:hz,x0:0,vy:-(hz-yb)/1.0,yb,t:0,burst:null,hue:Math.random()*360,hue2:Math.random()*360,kind:kinds[Math.random()*kinds.length|0],smk:0})}
+    FW.list.push({u:Math.random(),y:hz,x0:0,vy:-(hz-yb)/1.0,yb,t:0,burst:null,hue:Math.random()*360,hue2:Math.random()*360,kind:kinds[Math.random()*kinds.length|0],smk:0});
+    if(live&&Math.random()<.5){const f=FW.list[FW.list.length-1];dsLaunch(clamp((((f.u-skyOff*.3)%1+1)%1-.5)*2,-1,1),.8)}}
   // distant crackers you hear all around on Diwali night
-  if(live&&now>FW.amb){FW.amb=now+700+Math.random()*2200;if(Math.random()<.55)bang(.08+Math.random()*.14);else crackerPops(8+(Math.random()*14|0),.05+Math.random()*.05)}
+  if(live&&now>FW.amb){FW.amb=now+500+Math.random()*1800;const pn=(Math.random()-.5)*1.8,d=.7+Math.random()*1.6;if(Math.random()<.6)dsBang(Math.random(),pn,d);else dsLadi(20+(Math.random()*80|0),pn,d+.4)}
   ctx.save();ctx.globalCompositeOperation='lighter';
   for(const f of FW.list){f.t+=dt;const bx=((f.u-skyOff*.3)%1+1)%1*W;
     if(!f.burst){f.y+=f.vy*dt;f.x0=Math.sin(f.t*9)*1.5*sc;ctx.fillStyle='rgba(255,226,170,.95)';ctx.fillRect(bx+f.x0-1.5*sc,f.y,3*sc,5*sc);
       for(let k=1;k<7;k++){ctx.globalAlpha=.5-k*.07;ctx.fillRect(bx+Math.sin((f.t-k*.03)*9)*1.5*sc-sc,f.y+k*5*sc,2*sc,4*sc)}ctx.globalAlpha=1;
       if(f.y<=f.yb){const big=f.kind==='willow'||f.kind==='chrys',n=big?90:70,sp=(f.kind==='willow'?60:f.kind==='glitter'?70:100)*sc*(.75+Math.random()*.6);f.burst=[];f.bt=0;
         for(let i=0;i<n;i++){const a=i/n*6.283+Math.random()*.08,v=f.kind==='ring'?sp:sp*(.4+Math.random()*.6);f.burst.push({x:0,y:0,vx:Math.cos(a)*v,vy:Math.sin(a)*v,c:f.kind==='willow'||f.kind==='glitter'?40:i%3===0?f.hue2:f.hue})}
-        if(live){const d=.25+Math.random()*.9;bang(.14+Math.random()*.12,d);if(f.kind==='glitter'||f.kind==='willow')crackerPops(18,.05,d+.8)}}}
+        if(live)dsShell(clamp((bx-W/2)/(W*.5),-1,1),.9+Math.random()*.8,f.kind,0)}}
     else{f.bt+=dt;const life=f.kind==='willow'?2.8:f.kind==='glitter'?2.2:1.7,a=Math.max(0,1-f.bt/life),drag=f.kind==='willow'?1.7:1.15;
       if(f.bt<2.5){ctx.globalCompositeOperation='source-over';ctx.globalAlpha=.07*(1-f.bt/2.5);ctx.fillStyle='#b9a9c9';ctx.beginPath();ctx.arc(bx,f.yb+f.bt*6*sc,(30+f.bt*40)*sc,0,6.283);ctx.fill();ctx.globalCompositeOperation='lighter'}
       for(const p of f.burst){p.vx*=1-dt*drag;p.vy=p.vy*(1-dt*drag)+45*sc*dt*(f.kind==='willow'?1.8:1);p.x+=p.vx*dt;p.y+=p.vy*dt;
@@ -1237,13 +1311,15 @@ function render(now,dt){
     if(s.p1.s.y>maxy+1){ctx.save();ctx.beginPath();ctx.rect(-W,-H,W*3,maxy+H);ctx.clip();drawSegment(s,s.fog);ctx.restore()}else drawSegment(s,s.fog);
     maxy=s.p2.s.y;
   }
-  const gh=ghostNow(),ghSeg=gh?findSeg(gh.z):null,glows=[];
+  const gh=ghostNow(),ghSeg=gh?findSeg(gh.z):null,glows=[];dsNear.hiss=0;dsNear.bazaar=!!pSeg.bazaar;
   for(let n=DRAW-1;n>0;n--){
     const s=segs[(base.i+n)%N];if(s.p1.c.z<=CAM_D)continue;
     const k1=s.p1.s.scale*W/2,fa=1-s.fog*.75;ctx.globalAlpha=fa;
     for(const sp of s.spr){const sx=s.p1.s.x+k1*sp.offset*RW,t=sp.type;
-      if(t==='ladi'&&n<45&&state==='race'&&(!sp.fired||now-sp.fired>15000)){sp.fired=now;crackerPops(22,.32)}
-      if(t==='bomb'&&n>8&&n<60&&(state==='race'||state==='title')&&now-sp.t>12000&&Math.random()<.02){sp.t=now;bang(.45*(1-n/70),0)}
+      const spPan=clamp((sx-W/2)/(W*.5),-1,1);
+      if(t==='ladi'&&n<45&&state==='race'&&(!sp.fired||now-sp.fired>15000)){sp.fired=now;dsLadi(60+(Math.random()*60|0),spPan,n/60)}
+      if(t==='bomb'&&n>8&&n<60&&(state==='race'||state==='title')&&now-sp.t>12000&&Math.random()<.02){sp.t=now;dsBang(.85+Math.random()*.15,spPan,n/60)}
+      if((t==='anar'||t==='chakri')&&n<30&&diwali()){const hv=(1-n/30)*(t==='anar'?1:.7);if(hv>dsNear.hiss){dsNear.hiss=hv;dsNear.hpan=spPan}}
       const shown=withSprite(sx,s.p1.s.y,k1,s.clip,SCN_H[t]||260,()=>{if(t==='deco'||t==='tower'||t==='house')drawBld(t,sp.hue,now);else if(t==='people')drawPeople(now,sp.hue);else if(t==='rangoli')drawRangoli(sp.hue);else if(t==='bomb')drawBomb(now,sp);else if(t==='tetra')drawTetra(sp.hue);else if(t==='diya')drawDiya(now,sp.hue);else if(t==='anar')drawAnar(now,sp.hue);else if(t==='chakri')drawChakri(now,sp.hue);else if(t==='ladi')drawLadi(now,sp);else if(t==='kandil')drawKandil(now,sp.hue);else if(t==='tree')drawTree();else if(t==='palm')drawPalm(sp.side);else if(t==='rock')drawRock();else if(t==='umbrella')drawUmbrella(sp.hue);else if(t==='bush')drawBush();else if(t==='lamp')drawLamp(sp.side);else if(t==='chev')drawChev(sp.dir);else drawBoard()});
       if(night&&shown&&t==='lamp'&&s.p1.s.y-1460*k1<s.clip)glows.push({x:sx+(-sp.side)*340*k1,y:s.p1.s.y-1460*k1,r:(pal.city?480:700)*k1,c:pal.city?'255,200,110':'255,225,150',a:(pal.city?.24:diwali()?.35:.5)*fa});
       if(night&&shown){const y0=s.p1.s.y;
@@ -1267,6 +1343,7 @@ function render(now,dt){
     if(s.arch&&n>nSkip&&s.p1.s.y<=s.clip+1)drawArch(s,now,glows);
     ctx.globalAlpha=1;
   }
+  dsTick(now,dsNear);
   const g=carGeom();
   if(night){
     ctx.fillStyle=diwali()?'rgba(14,4,24,.26)':'rgba(4,8,22,.3)';ctx.fillRect(-W,-H,W*3,H*3);
