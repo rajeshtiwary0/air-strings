@@ -46,6 +46,15 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 #status{margin:12px 0 0;font-size:14px;color:var(--dim);min-height:1.5em}
 #status.err{color:#ff9a9a}
 .small{font-size:13px;color:var(--dim);margin:12px 0 0}
+.prog{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 16px;font-size:13px;color:var(--dim)}
+.phead{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}.phead b{color:var(--ink)}
+.bars{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;align-items:end;height:74px}
+.bars div{display:flex;flex-direction:column;justify-content:flex-end;align-items:stretch;height:100%;text-align:center;font-size:11px}
+.bars i{display:block;border-radius:4px 4px 0 0;min-height:0}.bars i.c{background:#7dffb2}.bars i.a{background:var(--gold);border-radius:0}.bars i:first-child{border-radius:4px 4px 0 0}
+.bars span{margin-top:3px}
+.waist{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+.waist input{width:78px;min-height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:var(--ink);font:600 14px Figtree,system-ui,sans-serif;padding:0 10px}
+.waist button{min-height:36px;padding:0 14px;font-size:14px;border-radius:10px}
 a{color:var(--gold)}
 .big{font:800 clamp(44px,10vw,68px)/1 Unbounded,system-ui,sans-serif;margin:4px 0 6px;color:var(--gold)}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:14px 0 20px}
@@ -111,6 +120,11 @@ a{color:var(--gold)}
       <li><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 26 17 6l9 20-9-6z" fill="#ffc84a"/></svg><p id="stepNitro"><strong>Nitro:</strong> push both hands toward the camera.</p></li>
     </ul>
     <p class="small" id="wkInfo" style="margin:-4px 0 10px"></p>
+    <div id="wkProg" class="prog hidden">
+      <div class="phead"><b>Your workouts <small style="font-weight:600;color:var(--dim)"><span style="color:var(--gold)">■</span> arms <span style="color:#7dffb2">■</span> core</small></b><span id="pSum"></span></div>
+      <div class="bars" id="pBars"></div>
+      <div class="waist"><label for="waistIn">Waist</label><input id="waistIn" type="number" inputmode="decimal" min="40" max="200" step="0.5" placeholder="cm"><button id="waistSave">Log</button><span id="waistTxt"></span></div>
+    </div>
     <div class="opts">
       <div class="opt"><span>Car</span><div class="seg"><button id="openGarage" class="carbtn"><canvas id="carThumb" width="144" height="84"></canvas><span id="carName">GT coupe</span></button></div></div>
       <div class="opt"><span>Track</span><div class="seg" id="trackSeg"><button data-v="hills">Sunset Hills</button><button data-v="coast">Coast Road</button></div></div>
@@ -119,6 +133,7 @@ a{color:var(--gold)}
       <div class="opt"><span>Head look</span><div class="seg" id="headSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
       <div class="opt"><span>Steering</span><div class="seg" id="gripSeg"><button data-v="two">Two hands</button><button data-v="one">One hand</button></div></div>
       <div class="opt"><span>Workout</span><div class="seg" id="wkSeg"><button data-v="off">Off</button><button data-v="light">Light</button><button data-v="medium">Medium</button><button data-v="strong">Strong</button></div></div>
+      <div class="opt" id="focusRow"><span>Moves</span><div class="seg" id="focusSeg"><button data-v="arms">Arms</button><button data-v="core">Core / belly</button><button data-v="both">Both</button></div></div>
       <div class="opt"><span>Music</span><div class="seg" id="musicSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
     </div>
     <div class="go">
@@ -168,9 +183,9 @@ a{color:var(--gold)}
 <script>
 {
 const $=id=>document.getElementById(id);
-const cv=$('game'),ctx=cv.getContext('2d'),video=$('cam');
+const cv=$('game'),mainCtx=cv.getContext('2d'),video=$('cam'),gameCv=document.createElement('canvas'),gctx=gameCv.getContext('2d');let ctx=mainCtx;
 let W=0,H=0,DPR=1;
-function resize(){DPR=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR|0;cv.height=H*DPR|0}
+function resize(){DPR=Math.min(window.devicePixelRatio||1,2);W=innerWidth;H=innerHeight;cv.width=W*DPR|0;cv.height=H*DPR|0;gameCv.width=cv.width;gameCv.height=cv.height}
 addEventListener('resize',resize);resize();
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),lerp=(a,b,p)=>a+(b-a)*p;
 const easeIn=(a,b,p)=>a+(b-a)*p*p,easeInOut=(a,b,p)=>a+(b-a)*(-Math.cos(p*Math.PI)/2+.5);
@@ -278,18 +293,25 @@ const EX={
   fly:{name:'Chest fly',tip:'Bring your palms together in front of you, then open your arms back out wide',mus:'Chest · upper back'},
   raise:{name:'Overhead press',tip:'Push both hands up above your head, then lower them to your shoulders',mus:'Shoulders · triceps'},
   punch:{name:'Punches',tip:'Punch toward the camera, left then right, pulling each fist back',mus:'Shoulders · arms · heart rate'}};
-const EX_ORDER=['press','fly','raise','punch'];
+EX.bend={name:'Side bends',tip:'Stand tall, hands on hips, and bend sideways: left, then right',mus:'Obliques (sides of your belly)',pose:1};
+EX.twist={name:'Standing twists',tip:'Hands together at your chest; turn your shoulders left, then right, hips facing forward',mus:'Obliques · deep core',pose:1};
+EX.knee={name:'Knee crunches',tip:'Lift one knee to meet the opposite elbow, then switch sides',mus:'Abs · hip flexors',pose:1,legs:1};
+const FOCUS={arms:['press','fly','raise','punch'],core:['bend','twist','knee'],both:['press','bend','fly','twist','raise','knee','punch']};
+let wkFocus=store.get('airRaceWkFocus','both');
+function exOrder(){return FOCUS[wkFocus].filter(k=>!(EX[k].pose&&pose.failed))}
+function nextEx(){const o=exOrder();return o[wk.idx%o.length]}
 const WK_LV={light:{reps:6,gap:45,rest:12},medium:{reps:10,gap:35,rest:10},strong:{reps:14,gap:25,rest:8}};
 const wk={phase:'drive',t:0,ex:'press',idx:0,reps:0,target:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0,lastY:0};
 function wkOn(){return wkLevel!=='off'&&mode==='camera'}
 function wkAuto(){return wkOn()&&state==='race'&&wk.phase!=='drive'}
-function wkReset(){Object.assign(wk,{phase:'drive',t:0,idx:0,reps:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0})}
+function wkReset(){Object.assign(wk,{need:'',phase:'drive',t:0,idx:0,reps:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0})}
 function speak(t){try{if(!audioOn()||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1.08;u.volume=.9;speechSynthesis.speak(u)}catch(e){}}
 function wkTick(dt){
   if(!wkOn())return false;const L=WK_LV[wkLevel];wk.t+=dt;
-  if(wk.phase==='drive'&&wk.t>=L.gap){wk.phase='intro';wk.t=0;wk.ex=EX_ORDER[wk.idx%EX_ORDER.length];wk.reps=0;wk.stage=0;wk.prog=0;wk.base=null;wk.cal=[];wk.side=0;
-    wk.target=L.reps;say('Autopilot on','#7dffb2');beep(520,.12,'sine',.15);beep(780,.16,'sine',.15,.12);speak(EX[wk.ex].name+', '+wk.target+' reps')}
-  else if(wk.phase==='intro'&&wk.t>=3.2){wk.phase='set';wk.t=0;beep(880,.2,'square',.12);speak('Go')}
+  if(wk.phase==='drive'&&wkFocus!=='arms'&&wk.t>L.gap-15)loadPose(); // warm up body tracking before the first core set
+  if(wk.phase==='drive'&&wk.t>=L.gap){wk.phase='intro';wk.t=0;wk.ex=nextEx();if(EX[wk.ex].pose)loadPose();wk.reps=0;wk.stage=0;wk.prog=0;wk.base=null;wk.cal=[];wk.side=0;
+    wk.target=L.reps;say('Autopilot on','#7dffb2');beep(520,.12,'sine',.15);beep(780,.16,'sine',.15,.12);speak(EX[wk.ex].name+', '+wk.target+' reps'+(EX[wk.ex].pose?'. Stand up and step back so I can see '+(EX[wk.ex].legs?'your knees':'your hips'):''))}
+  else if(wk.phase==='intro'&&wk.t>=(EX[wk.ex].pose?6:3.2)){wk.phase='set';wk.t=0;beep(880,.2,'square',.12);speak('Go')}
   else if(wk.phase==='set'){wk.setT+=dt;if(wk.reps>=wk.target||wk.t>=Math.max(40,wk.target*4))wkDone()}
   else if(wk.phase==='rest'&&wk.t>=L.rest){wk.phase='drive';wk.t=0;say('Back to you - take the wheel','#ffc84a');speak('Take the wheel');beep(660,.1,'square',.12);beep(990,.14,'square',.12,.1)}
   return wk.phase!=='drive';
@@ -300,9 +322,14 @@ function wkDone(){
   say(full?'Set complete! +'+bonus:'Good effort +'+bonus,'#7dffb2');speak(full?'Set complete. Rest and shake out your arms':'Good effort. Rest');
   beep(660,.1,'square',.12);beep(880,.1,'square',.12,.1);beep(1320,.25,'square',.12,.2);emit(W/2,H*.35,40,'#7dffb2',320,.8,3);
   wk.phase='rest';wk.t=0;
-  const day=new Date().toISOString().slice(0,10),lg=store.get('airRaceWkLog',{});lg[day]=(lg[day]||0)+wk.reps;store.set('airRaceWkLog',lg);
+  const day=dayKey(new Date()),lg=store.get('airRaceWkLog',{});let e=lg[day];if(typeof e==='number')e={a:e,c:0};e=e||{a:0,c:0};
+  e[EX[wk.ex].pose?'c':'a']+=wk.reps;lg[day]=e;store.set('airRaceWkLog',lg);
 }
-function wkWeek(){const lg=store.get('airRaceWkLog',{}),now=Date.now();let r=0,d=0;for(const k in lg){if(now-new Date(k).getTime()<7*864e5){r+=lg[k];d++}}return{r,d}}
+function dayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function dayLog(k){const e=store.get('airRaceWkLog',{})[k];return typeof e==='number'?{a:e,c:0}:e||{a:0,c:0}}
+function wkWeek(){let r=0,c=0,d=0,streak=0;const days=[];for(let i=6;i>=0;i--){const dt=new Date(Date.now()-i*864e5),e=dayLog(dayKey(dt));days.push({dt,...e});r+=e.a+e.c;c+=e.c;if(e.a+e.c)d++}
+  for(let i=0;i<365;i++){const e=dayLog(dayKey(new Date(Date.now()-i*864e5)));if(e.a+e.c)streak++;else if(i>0)break}
+  return{r,c,d,days,streak}}
 function wkRep(){
   wk.reps++;wk.stage=0;wk.prog=0;score+=40;nitro=Math.min(1,nitro+.05);
   beep(600+wk.reps*40,.09,'sine',.2);const g=carGeom();emit(W/2,H*.2,10,'#ffd34d',180,.5,3);
@@ -310,7 +337,7 @@ function wkRep(){
 }
 // rep counting from hand size (toward camera), height and spread, with hysteresis so jitter never counts
 function wkMove(hands,asp){
-  if(wk.phase!=='intro'&&wk.phase!=='set')return;
+  if(wk.phase!=='intro'&&wk.phase!=='set'||EX[wk.ex].pose)return;
   const two=hands.length===2,L=hands[0],Rh=hands[1];
   const m=two?{size:(L.size+Rh.size)/2,y:(L.c.y+Rh.c.y)/2,d:Math.abs(Rh.c.x-L.c.x)*asp,sl:L.size,sr:Rh.size}:null;
   if(wk.phase==='intro'){if(m){wk.cal.push(m);if(wk.cal.length>40)wk.cal.shift();const n=wk.cal.length,a=k=>wk.cal.reduce((s,q)=>s+q[k],0)/n;wk.base={size:a('size'),y:a('y'),d:a('d'),sl:a('sl'),sr:a('sr')}}return}
@@ -323,6 +350,44 @@ function wkMove(hands,asp){
   else if(wk.ex==='fly'){const r=m.d/b.d;wk.prog=clamp((1-r)/.55,0,1);if(wk.stage===0&&r<.45)wk.stage=1;else if(wk.stage===1&&r>.9)wkRep()}
   else if(wk.ex==='punch'){const rl=m.sl/b.sl,rr2=m.sr/b.sr,hi=Math.max(rl,rr2),side=rl>rr2?-1:1;wk.prog=clamp((hi-1)/.3,0,1);
     if(wk.stage===0&&hi>1.3&&side!==wk.side){wk.stage=1;wk.side=side}else if(wk.stage===1&&hi<1.12)wkRep()}
+  if(wk.stage===1)wk.prog=1;
+}
+// ---------- body pose (only loaded and run for core moves) ----------
+const pose={det:null,loading:false,failed:false,lm:null,frame:0,t:0};
+async function loadPose(){
+  if(pose.det||pose.loading||pose.failed||!visionMod)return;pose.loading=true;
+  const o=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:d},runningMode:'VIDEO',numPoses:1});
+  try{pose.det=await visionMod.PoseLandmarker.createFromOptions(visionFs,o('GPU'))}catch(e){try{pose.det=await visionMod.PoseLandmarker.createFromOptions(visionFs,o('CPU'))}catch(e2){pose.failed=true}}
+  pose.loading=false;
+}
+function readPose(now){
+  if(!pose.det){loadPose();return}
+  if(video.readyState<2||(pose.frame++%2))return;
+  let r;try{r=pose.det.detectForVideo(video,now)}catch(e){return}
+  const l=r&&r.landmarks&&r.landmarks[0];
+  if(!l){if(now-pose.t>700)pose.lm=null;return}
+  pose.t=now;pose.lm=l.map(p=>({x:1-p.x,y:p.y,z:p.z,v:p.visibility==null?1:p.visibility}));
+  if(EX[wk.ex].pose)wkPose(pose.lm,(video.videoWidth||640)/(video.videoHeight||480));
+}
+const seen=(p,m)=>p&&p.v>.5&&p.y<(m||.97)&&p.y>0&&p.x>0&&p.x<1;
+function wkPose(lm,asp){
+  if(wk.phase!=='intro'&&wk.phase!=='set')return;
+  const[sA,sB]=[lm[11],lm[12]].sort((a,b)=>a.x-b.x),[hA,hB]=[lm[23],lm[24]].sort((a,b)=>a.x-b.x),hips=seen(hA)&&seen(hB);
+  if(!seen(sA)||!seen(sB)){wk.need='Step into view so I can see your shoulders';return}
+  const sw=Math.hypot((sB.x-sA.x)*asp,sB.y-sA.y),smx=(sA.x+sB.x)/2,smy=(sA.y+sB.y)/2;
+  const tilt=hips?Math.atan2((smx-(hA.x+hB.x)/2)*asp,(hA.y+hB.y)/2-smy):Math.atan2(sB.y-sA.y,(sB.x-sA.x)*asp);
+  const kn=k=>{const K=lm[k],Hp=lm[k===25?23:24];return seen(K,.99)&&seen(Hp)?(K.y-Hp.y)/sw:null},kl=kn(25),kr=kn(26);
+  const m={sw,tilt,z:lm[11].z-lm[12].z,kl,kr};
+  wk.need=EX[wk.ex].legs&&(kl==null||kr==null)?'Step back so the camera can see your knees':!hips&&wk.ex!=='twist'?'Step back a little so I can see your hips':'';
+  if(wk.phase==='intro'){wk.cal.push(m);if(wk.cal.length>30)wk.cal.shift();const n=wk.cal.length,a=k=>{const v=wk.cal.filter(q=>q[k]!=null);return v.length?v.reduce((s,q)=>s+q[k],0)/v.length:null};
+    wk.base={sw:a('sw'),tilt:a('tilt'),kl:a('kl'),kr:a('kr')};return}
+  const b=wk.base;if(!b)return;
+  if(wk.ex==='bend'){const d=m.tilt-b.tilt,side=Math.sign(d);wk.prog=clamp(Math.abs(d)/.2,0,1);
+    if(wk.stage===0&&Math.abs(d)>.2&&side!==wk.side){wk.stage=1;wk.side=side}else if(wk.stage===1&&Math.abs(d)<.07)wkRep()}
+  else if(wk.ex==='twist'){const r=m.sw/b.sw,side=Math.sign(m.z)||1;wk.prog=clamp((1-r)/.25,0,1);
+    if(wk.stage===0&&r<.75&&side!==wk.side){wk.stage=1;wk.side=side}else if(wk.stage===1&&r>.9)wkRep()}
+  else if(wk.ex==='knee'&&kl!=null&&kr!=null&&b.kl&&b.kr){const ul=kl/b.kl,ur=kr/b.kr,lo=Math.min(ul,ur),side=ul<ur?-1:1;wk.prog=clamp((1-lo)/.55,0,1);
+    if(wk.stage===0&&lo<.45&&side!==wk.side){wk.stage=1;wk.side=side}else if(wk.stage===1&&lo>.8)wkRep()}
   if(wk.stage===1)wk.prog=1;
 }
 function autoLane(){
@@ -1197,54 +1262,75 @@ function wrapText(t,x,y,maxW,lh,size,col,font){ctx.font=`${font||'600'} ${size}p
   let line='',yy=y;for(const w of t.split(' ')){const tt=line?line+' '+w:w;if(ctx.measureText(tt).width>maxW&&line){ctx.fillText(line,x,yy);line=w;yy+=lh}else line=tt}if(line)ctx.fillText(line,x,yy);return yy}
 // little animated person showing the move
 function drawFigure(cx,cy,u,ex,now){
-  const ph=(now/1000*.75)%1,e=.5-.5*Math.cos(ph*6.283);
-  ctx.save();ctx.translate(cx,cy);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(255,248,238,.9)';ctx.lineWidth=u*.11;
-  ctx.beginPath();ctx.arc(0,-u*1.25,u*.27,0,6.283);ctx.stroke();
-  ctx.beginPath();ctx.moveTo(-u*.5,-u*.78);ctx.lineTo(u*.5,-u*.78);ctx.moveTo(0,-u*.98);ctx.lineTo(0,u*.35);ctx.stroke();
-  let hs;
-  if(ex==='press')hs=[[-.3,-.55,.13+.15*e],[.3,-.55,.13+.15*e]];
-  else if(ex==='fly')hs=[[-(.1+.85*(1-e)),-.6,.14],[.1+.85*(1-e),-.6,.14]];
-  else if(ex==='raise')hs=[[-.55,-.78-e*.95,.14],[.55,-.78-e*.95,.14]];
-  else{const a=ph<.5?Math.sin(ph*2*Math.PI):0,b=ph>=.5?Math.sin((ph-.5)*2*Math.PI):0;hs=[[-.28,-.6,.13+.16*a],[.28,-.6,.13+.16*b]]}
-  for(const[i,[hx,hy,r]]of hs.entries()){const sx=(i?1:-1)*.5,ex2=(hx+sx)/2+(i?1:-1)*.12,ey=(hy-.78)/2+(ex==='raise'?.05:.18);
-    ctx.strokeStyle='rgba(255,248,238,.9)';ctx.beginPath();ctx.moveTo(sx*u,-u*.78);ctx.lineTo(ex2*u,ey*u);ctx.lineTo(hx*u,hy*u);ctx.stroke();
-    ctx.fillStyle='#ffc84a';ctx.beginPath();ctx.arc(hx*u,hy*u,r*u,0,6.283);ctx.fill()}
-  if(ex==='press'||ex==='punch'){ctx.fillStyle='rgba(255,200,74,.8)';ctx.font=`800 ${u*.32}px Figtree,system-ui,sans-serif`;ctx.textAlign='center';ctx.fillText('toward camera',0,u*.75)}
+  const ph=(now/1000*.75)%1,e=.5-.5*Math.cos(ph*6.283),alt=Math.sin(ph*6.283);
+  ctx.save();ctx.translate(cx,cy);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(255,248,238,.92)';ctx.lineWidth=u*.11;
+  const line=(...pts)=>{ctx.beginPath();ctx.moveTo(pts[0][0]*u,pts[0][1]*u);for(const q of pts.slice(1))ctx.lineTo(q[0]*u,q[1]*u);ctx.stroke()};
+  const hand=(x,y,r)=>{ctx.fillStyle='#ffc84a';ctx.beginPath();ctx.arc(x*u,y*u,r*u,0,6.283);ctx.fill()};
+  if(EX[ex]&&EX[ex].pose){
+    // full body: shoulders at y=-.9, hips at y=.25, feet at y=1.25
+    let lean=0,sw=.5,kl=0,kr=0;
+    if(ex==='bend')lean=alt*.38;else if(ex==='twist')sw=.5*(1-.55*Math.abs(alt));else{kl=Math.max(0,alt);kr=Math.max(0,-alt)}
+    ctx.save();ctx.translate(0,.25*u);ctx.rotate(lean);ctx.translate(0,-.25*u);
+    ctx.beginPath();ctx.arc(0,-1.3*u,u*.25,0,6.283);ctx.stroke();
+    line([-sw,-.9],[sw,-.9]);line([0,-1.05],[0,.25]);
+    if(ex==='bend'){line([-sw,-.9],[-.62,-.35],[-.28,.05]);line([sw,-.9],[.62,-.35],[.28,.05])}
+    else if(ex==='twist'){line([-sw,-.9],[-.25,-.55],[0,-.62]);line([sw,-.9],[.25,-.55],[0,-.62]);hand(0,-.62,.12)}
+    else{const el=[-.45+.25*kr,-.6+.25*kr],er=[.45-.25*kl,-.6+.25*kl];line([-sw,-.9],[-.6,-1.15],el);line([sw,-.9],[.6,-1.15],er)}
+    ctx.restore();
+    line([-.22,.25],[.22,.25]);
+    const leg=(sx,k)=>{const kx=sx*.25-sx*.15*k,ky=.75-.55*k;line([sx*.22,.25],[kx,ky],[sx*.25,k?ky+.4:1.25])};
+    leg(-1,kl);leg(1,kr);
+  }else{
+    ctx.beginPath();ctx.arc(0,-u*1.25,u*.27,0,6.283);ctx.stroke();
+    line([-.5,-.78],[.5,-.78]);line([0,-.98],[0,.35]);
+    let hs;
+    if(ex==='press')hs=[[-.3,-.55,.13+.15*e],[.3,-.55,.13+.15*e]];
+    else if(ex==='fly')hs=[[-(.1+.85*(1-e)),-.6,.14],[.1+.85*(1-e),-.6,.14]];
+    else if(ex==='raise')hs=[[-.55,-.78-e*.95,.14],[.55,-.78-e*.95,.14]];
+    else{const a=ph<.5?Math.sin(ph*2*Math.PI):0,b=ph>=.5?Math.sin((ph-.5)*2*Math.PI):0;hs=[[-.28,-.6,.13+.16*a],[.28,-.6,.13+.16*b]]}
+    for(const[i,[hx,hy,r]]of hs.entries()){const sx=(i?1:-1)*.5,ex2=(hx+sx)/2+(i?1:-1)*.12,ey=(hy-.78)/2+(ex==='raise'?.05:.18);line([sx,-.78],[ex2,ey],[hx,hy]);hand(hx,hy,r)}
+    if(ex==='press'||ex==='punch'){ctx.fillStyle='rgba(255,200,74,.85)';ctx.font=`800 ${u*.3}px Figtree,system-ui,sans-serif`;ctx.textAlign='center';ctx.fillText('toward camera',0,u*.75)}
+  }
   ctx.restore();
 }
-function drawWorkout(now,sm){
+function drawWorkout(now,sm,big){
   const L=WK_LV[wkLevel];if(!L||state==='title')return;
   if(wk.phase==='drive'){
-    if(state!=='race')return;const left=Math.ceil(L.gap-wk.t),t=`Next workout in ${left}s · ${EX[EX_ORDER[wk.idx%EX_ORDER.length]].name}`;
+    if(state!=='race')return;const left=Math.ceil(L.gap-wk.t),t=`Next workout in ${left}s · ${EX[nextEx()].name}`;
     ctx.font='700 12px Figtree,system-ui,sans-serif';const tw=ctx.measureText(t).width+24,y=sm?78:94;
     glass(64,y,tw,24,10);text(t,76,y+16,12,left<=5?'#7dffb2':'rgba(255,248,238,.85)','left','700');return;
   }
-  const ex=EX[wk.ex],cw=Math.min(sm?330:440,W-24),ch=sm?150:178,x=(W-cw)/2,y=Math.max(sm?120:170,H*.3),u=sm?28:38;
+  const ex=EX[wk.ex],isPose=!!ex.pose;
+  const cw=big?(sm?W-24:Math.min(560,W*.44)):Math.min(sm?330:440,W-24),ch=big?(sm?170:200):(sm?150:178),x=big&&!sm?16:(W-cw)/2,y=big?H-ch-16:Math.max(sm?120:170,H*.3),u=big?(sm?30:42):(sm?28:38);
+  const fu=isPose?u*.72:u,fx=x+u*2,fy=isPose?y+ch*.47:y+ch*.6,tx=x+u*4,rw=big?110:90,ts=big?(sm?20:28):(sm?18:24);
   glass(x,y,cw,ch,18,.84);
   ctx.save();rr(x,y,cw,4,2);ctx.fillStyle='#7dffb2';ctx.fill();ctx.restore();
   text('AUTOPILOT ON',x+cw-14,y+20,10,'#7dffb2','right','800');
   if(wk.phase==='rest'){
-    drawFigure(x+u*2,y+ch*.62,u,'fly',now*0);
-    text('Rest',x+u*4,y+(sm?44:52),sm?22:28,'#fff8ee','left');
-    wrapText('Drop your arms, roll your shoulders and shake them out.',x+u*4,y+(sm?68:80),cw-u*4-16,17,sm?12:14,'rgba(255,248,238,.85)');
-    const rl=Math.max(0,L.rest-wk.t);text(Math.ceil(rl)+'s',x+cw-24,y+ch-22,sm?24:30,'#ffc84a','right');
-    const ww=wkWeek();text(`${wk.sets} set${wk.sets===1?'':'s'} done · ${ww.r} reps this week`,x+u*4,y+ch-16,11,'rgba(255,248,238,.6)','left','700');
+    drawFigure(fx,y+ch*.62,u,'fly',0);
+    text('Rest',tx,y+(sm?44:54),ts+4,'#fff8ee','left');
+    wrapText('Drop your arms, roll your shoulders and shake them out. Sip some water.',tx,y+(sm?68:84),cw-u*4-90,18,sm?12:14,'rgba(255,248,238,.85)');
+    const rl=Math.max(0,L.rest-wk.t);text(Math.ceil(rl)+'s',x+cw-24,y+ch-24,sm?26:34,'#ffc84a','right');
+    const ww=wkWeek();text(`${wk.sets} set${wk.sets===1?'':'s'} done · ${ww.r} reps this week${ww.streak>1?` · ${ww.streak}-day streak`:''}`,tx,y+ch-16,11,'rgba(255,248,238,.6)','left','700');
     return;
   }
-  drawFigure(x+u*2,y+ch*.6,u,wk.ex,now);
-  text(ex.name,x+u*4,y+(sm?40:48),sm?18:24,'#fff8ee','left');
-  const ty=wrapText(ex.tip,x+u*4,y+(sm?60:72),cw-u*4-90,16,sm?11:13,'rgba(255,248,238,.85)');
-  text(ex.mus,x+u*4,ty+18,11,'#ffc84a','left','700');
-  const rcx=x+cw-48,rcy=y+ch*.58,rr0=sm?28:34;
-  ctx.save();ctx.lineWidth=6;ctx.lineCap='round';ctx.strokeStyle='rgba(255,255,255,.12)';ctx.beginPath();ctx.arc(rcx,rcy,rr0,0,6.283);ctx.stroke();
+  drawFigure(fx,fy,fu,wk.ex,now);
+  text(ex.name,tx,y+(sm?40:50),ts,'#fff8ee','left');
+  const ty=wrapText(ex.tip,tx,y+(sm?60:76),cw-u*4-rw,17,sm?11:(big?15:13),'rgba(255,248,238,.85)');
+  text(ex.mus,tx,ty+19,big?12:11,'#ffc84a','left','700');
+  const rcx=x+cw-rw/2-6,rcy=y+ch*.55,rr0=big?(sm?30:40):(sm?28:34);
+  ctx.save();ctx.lineWidth=big?8:6;ctx.lineCap='round';ctx.strokeStyle='rgba(255,255,255,.12)';ctx.beginPath();ctx.arc(rcx,rcy,rr0,0,6.283);ctx.stroke();
   ctx.strokeStyle='#7dffb2';ctx.beginPath();ctx.arc(rcx,rcy,rr0,-1.571,-1.571+6.283*(wk.reps/wk.target));ctx.stroke();ctx.restore();
-  if(wk.phase==='intro'){text(String(Math.max(1,Math.ceil(3.2-wk.t))),rcx,rcy+10,sm?26:30,'#ffc84a');text('get ready',rcx,rcy+rr0+16,10,'rgba(255,248,238,.7)','center','700')}
-  else{text(String(wk.reps),rcx,rcy+8,sm?24:28,'#fff8ee');text('of '+wk.target,rcx,rcy+rr0+16,10,'rgba(255,248,238,.7)','center','700')}
-  // how far into the current rep you are
-  const bx=x+u*4,bw=cw-u*4-90,by=y+ch-22;ctx.save();rr(bx,by,bw,8,4);ctx.fillStyle='rgba(255,255,255,.12)';ctx.fill();
+  if(wk.phase==='intro'){text(String(Math.max(1,Math.ceil((isPose?6:3.2)-wk.t))),rcx,rcy+10,sm?26:32,'#ffc84a');text('get ready',rcx,rcy+rr0+18,11,'rgba(255,248,238,.7)','center','700')}
+  else{text(String(wk.reps),rcx,rcy+10,big?(sm?26:34):(sm?24:28),'#fff8ee');text('of '+wk.target,rcx,rcy+rr0+18,11,'rgba(255,248,238,.7)','center','700')}
+  const bx=tx,bw=cw-u*4-rw,by=y+ch-22;ctx.save();rr(bx,by,bw,8,4);ctx.fillStyle='rgba(255,255,255,.12)';ctx.fill();
   if(wk.phase==='set'){rr(bx,by,bw*wk.prog,8,4);ctx.fillStyle=wk.stage?'#7dffb2':'#ffc84a';ctx.fill()}ctx.restore();
-  const need=cam.n<2&&!(wk.ex==='raise'&&wk.stage===1);
-  text(wk.phase==='intro'?'Hold your hands where you normally steer':need?'Show both hands to the camera':wk.stage?'Now back':'Go!',bx,by-6,11,need?'#ff8a7a':'rgba(255,248,238,.7)','left','700');
+  let need='';
+  if(isPose)need=pose.failed?'Body tracking could not load on this device':!pose.det?'Loading body tracking…':!pose.lm?'Stand up and step back into view':wk.need||'';
+  else if(cam.n<2&&!(wk.ex==='raise'&&wk.stage===1))need='Show both hands to the camera';
+  const alt=wk.phase==='set'&&!need&&wk.stage===0&&wk.side&&['bend','twist','knee','punch'].includes(wk.ex);
+  const hint=need||(wk.phase==='intro'?(isPose?'Stand up, step back, and stand still for a moment':'Hold your hands where you normally steer'):wk.stage?'Now back to the middle':alt?'Now the other side':'Go!');
+  text(hint,bx,by-7,big?13:11,need?'#ff8a7a':'rgba(255,248,238,.75)','left','700');
 }
 function drawHud(now){
   if(state==='title')return;
@@ -1289,7 +1375,7 @@ function drawHud(now){
     shadowText(c>0?String(c):'GO!',W/2,H*.32+(sm?62:92),sm?50:76,c>0?'#fff8ee':'#7dffb2');
   }
   if(state==='wait')shadowText(grip==='one'?'Raise one hand, loosely closed, and hold it still':cam.n===1?'Now raise your other hand':'Hold up both hands like a steering wheel',W/2,H*.38,sm?16:22,'#fff8ee','center','700');
-  if(wkOn()&&state!=='over')drawWorkout(now,sm);
+  if(wkOn()&&state!=='over'&&!(exT>0&&wk.phase!=='drive'))drawWorkout(now,sm);
   if(msg&&now-msg.t<1400){const a=1-(now-msg.t)/1400;ctx.globalAlpha=a;shadowText(msg.text,W/2,H*.27+(1-a)*-10,sm?20:28,msg.col);ctx.globalAlpha=1}
   if(state==='over'&&cam.on&&cam.open2>0){const p=Math.min((now-cam.open2)/2000,1);ctx.beginPath();ctx.arc(W/2,H*.9,22,-1.571,-1.571+6.283*p);ctx.strokeStyle='#ffc84a';ctx.lineWidth=5;ctx.stroke()}
 }
@@ -1350,6 +1436,39 @@ function readHands(now){
   }
 }
 
+// ---------- exercise layout: you fill the screen, the race shrinks to a corner tile ----------
+let exT=0;
+function frame(t,dt){
+  const ex=wkAuto()&&cam.on&&video.readyState>=2;
+  exT+=((ex?1:0)-exT)*Math.min(1,dt*5);if(Math.abs(exT-(ex?1:0))<.004)exT=ex?1:0;
+  if(exT===0){render(t,dt);return}
+  ctx=gctx;render(t,dt);ctx=mainCtx;
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
+  ctx.globalAlpha=exT;drawCamFull();ctx.globalAlpha=1;
+  const sm=W<600,k=.5-.5*Math.cos(exT*Math.PI),tw=lerp(W,sm?W*.4:Math.min(W*.3,420),k),th=tw*H/W,tx=lerp(0,W-tw-12,k),ty=lerp(0,12,k);
+  ctx.save();ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=18*k;rr(tx,ty,tw,th,14*k);ctx.fillStyle='#000';ctx.fill();ctx.restore();
+  ctx.save();rr(tx,ty,tw,th,14*k);ctx.clip();ctx.drawImage(gameCv,tx,ty,tw,th);ctx.restore();
+  ctx.save();rr(tx,ty,tw,th,14*k);ctx.strokeStyle=`rgba(255,255,255,${.35*k})`;ctx.lineWidth=2;ctx.stroke();ctx.restore();
+  if(exT>.6){ctx.globalAlpha=(exT-.6)/.4;drawWorkout(t,sm,true);ctx.globalAlpha=1}
+}
+function camMap(){const vw=video.videoWidth||640,vh=video.videoHeight||480,sc=Math.max(W/vw,H/vh),dw=vw*sc,dh=vh*sc;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh}}
+const POSE_C=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+function drawCamFull(){
+  const m=camMap(),P=p=>[m.ox+p.x*m.dw,m.oy+p.y*m.dh];
+  ctx.save();ctx.translate(m.ox+m.dw,m.oy);ctx.scale(-1,1);ctx.drawImage(video,0,0,m.dw,m.dh);ctx.restore();
+  const gr=ctx.createLinearGradient(0,H*.45,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.6)');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.lineCap='round';
+  if(EX[wk.ex].pose&&pose.lm){
+    const L=pose.lm,col=wk.stage?'#7dffb2':'#ffc84a';ctx.strokeStyle=col;ctx.lineWidth=Math.max(4,W*.005);
+    for(const[a,b]of POSE_C){if(L[a].v<.5||L[b].v<.5)continue;const[x1,y1]=P(L[a]),[x2,y2]=P(L[b]);ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()}
+    ctx.fillStyle='#fff';for(const i of[11,12,13,14,15,16,23,24,25,26,27,28]){if(L[i].v<.5)continue;const[x,y]=P(L[i]);ctx.beginPath();ctx.arc(x,y,Math.max(4,W*.005),0,6.283);ctx.fill()}
+  }else for(const hd of cam.hands){
+    ctx.fillStyle=hd.open?'#ff6b6b':'#7dffb2';for(const p of hd.pts){const[x,y]=P(p);ctx.beginPath();ctx.arc(x,y,3.2,0,6.283);ctx.fill()}
+    const[cx,cy]=P(hd.c),r=hd.size*m.dh*1.1*(wk.phase==='set'?1+wk.prog*.25:1);ctx.strokeStyle=wk.stage?'#7dffb2':'#ffc84a';ctx.lineWidth=4;ctx.beginPath();ctx.arc(cx,cy,r,0,6.283);ctx.stroke();
+  }
+  ctx.restore();
+}
+
 // ---------- loop ----------
 let last=0,acc=0,loopC=-1;const STEP=1/60;
 function loop(t){
@@ -1358,7 +1477,8 @@ function loop(t){
   if(cam.on&&head.on&&viewT>.5&&state!=='title')readFace(t);
   if(state==='count'){const c=Math.floor((t-countT)/800);if(c!==loopC){loopC=c;if(c<3)beep(440,.15)}if(t-countT>=2400){state='race';beep(880,.35,'square',.14);say('GO!','#7dffb2');musicStart()}}
   acc+=dt;while(acc>=STEP){update(STEP);acc-=STEP}
-  engineTick();render(t,dt);requestAnimationFrame(loop);
+  if(cam.on&&wkAuto()&&EX[wk.ex].pose)readPose(t);
+  engineTick();frame(t,dt);requestAnimationFrame(loop);
 }
 
 // ---------- UI ----------
@@ -1372,7 +1492,11 @@ function syncOpts(){
   $('stepBrake').innerHTML=one?'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open your hand. Drop it to <strong>pause</strong>.':'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open both hands. Drop your hands to <strong>pause</strong>.';
   $('stepNitro').innerHTML=one?'<strong>Nitro:</strong> push your hand toward the camera.':'<strong>Nitro:</strong> push both hands toward the camera.';
   const L=WK_LV[wkLevel],ww=wkWeek();
-  $('wkInfo').textContent=L?`Workout: every ${L.gap}s the car drives itself while you do ${L.reps} reps of chest press, chest fly, overhead press or punches. The clock stops while you exercise. Stop if anything hurts.${ww.r?` This week: ${ww.r} reps.`:''}`:'';
+  for(const b of $('focusSeg').children)b.setAttribute('aria-pressed',b.dataset.v===wkFocus);
+  $('focusRow').classList.toggle('hidden',!L);
+  const mv={arms:'chest press, chest fly, overhead press and punches',core:'side bends, standing twists and knee crunches (stand back so the camera sees your hips and knees)',both:'arm moves and core moves in turn (stand back for the core ones)'}[wkFocus];
+  $('wkInfo').textContent=L?`Workout: every ${L.gap}s the car drives itself and the camera fills the screen while you do ${L.reps} reps: ${mv}. The race clock stops while you exercise. Stop if anything hurts.`+(wkFocus!=='arms'?' Core moves strengthen your belly muscles; losing belly fat comes from regular activity and food overall, so the waist log below helps you watch the trend.':''):'';
+  syncProg(ww);
   for(const b of $('headSeg').children)b.setAttribute('aria-pressed',(b.dataset.v==='on')===head.on);
   for(const b of $('trackSeg').children)b.setAttribute('aria-pressed',b.dataset.v===trackKey);
   for(const b of $('timeSeg').children)b.setAttribute('aria-pressed',(b.dataset.v==='night')===night);
@@ -1386,6 +1510,19 @@ $('trackSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.d
 $('timeSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;night=v==='night';store.set('airRaceNight',night);updatePal();syncOpts()});
 $('gripSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;grip=v;store.set('airRaceGrip',v);cam.tilt0=null;syncOpts()});
 $('wkSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;wkLevel=v;store.set('airRaceWorkout',v);syncOpts()});
+$('focusSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;wkFocus=v;store.set('airRaceWkFocus',v);wk.idx=0;syncOpts()});
+function syncProg(ww){
+  const waist=store.get('airRaceWaist',[]),show=wkLevel!=='off'||ww.r>0||waist.length>0;$('wkProg').classList.toggle('hidden',!show);if(!show)return;
+  const mx=Math.max(10,...ww.days.map(d=>d.a+d.c));
+  $('pBars').innerHTML=ww.days.map(d=>{const t=d.a+d.c,lab='SMTWTFS'[d.dt.getDay()];return`<div title="${t} reps"><i class="c" style="height:${d.c/mx*58}px"></i><i class="a" style="height:${d.a/mx*58}px"></i><span>${lab}</span></div>`}).join('');
+  $('pSum').textContent=ww.r?`${ww.r} reps this week (${ww.c} core) · ${ww.d} active day${ww.d===1?'':'s'}${ww.streak>1?` · ${ww.streak}-day streak`:''}`:'No workouts this week yet';
+  if(waist.length){const l=waist[waist.length-1],f=waist[0],d=+(l.cm-f.cm).toFixed(1),dt=k=>new Date(k).toLocaleDateString(undefined,{day:'numeric',month:'short'});
+    $('waistTxt').textContent=`Last: ${l.cm} cm on ${dt(l.d)}`+(waist.length>1?` · ${d>0?'+':d<0?'−':''}${Math.abs(d)} cm since ${dt(f.d)}`:'');}
+  else $('waistTxt').textContent='Measure around your belly button once a week.';
+}
+$('waistSave').addEventListener('click',()=>{const v=parseFloat($('waistIn').value);if(!(v>=40&&v<=200)){$('waistTxt').textContent='Enter your waist in cm (40–200).';return}
+  const w=store.get('airRaceWaist',[]),d=dayKey(new Date());if(w.length&&w[w.length-1].d===d)w[w.length-1].cm=v;else w.push({d,cm:v});store.set('airRaceWaist',w);$('waistIn').value='';syncProg(wkWeek())});
+$('waistIn').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter')$('waistSave').click()});
 $('headSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;head.on=v==='on';store.set('airRaceHead',head.on);syncOpts()});
 $('viewSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(v)setView(v)});
 $('viewBtn').addEventListener('click',()=>setView(view==='fpp'?'tpp':'fpp'));
