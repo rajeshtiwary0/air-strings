@@ -45,6 +45,7 @@ def parse_args():
     p.add_argument("--mini", action="store_true", help="smaller overlay: camera and status only, no gesture list")
     p.add_argument("--tutorial", action="store_true", help="show the getting-started checklist again")
     p.add_argument("--preview", action="store_true", help=argparse.SUPPRESS)  # older name; the overlay is now always on
+    p.add_argument("--verbose", action="store_true", help="show MediaPipe's internal log messages")
     p.add_argument("--dry-run", action="store_true", help="track and print gestures without moving the real cursor")
     return p.parse_args()
 
@@ -549,6 +550,12 @@ def track(a, shared, landmarker, read, out, mp):
 
 def main():
     a = parse_args()
+    if not a.verbose:
+        # MediaPipe's C++ code logs straight to the terminal; send that to /dev/null but keep Python's own messages
+        keep = os.dup(2)
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, 2)
+        sys.stderr = os.fdopen(keep, "w", buffering=1)
     if a.list_cameras:
         cams = find_cameras()
         print("\n".join(c[2] for c in cams) if cams else NO_CAMERA)
