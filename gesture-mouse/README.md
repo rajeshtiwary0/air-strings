@@ -14,6 +14,17 @@ Control the Raspberry Pi desktop with one hand in front of a camera: a Luxonis O
 | Fast sideways swipe with an open palm | Next / previous browser tab |
 | Fist held for 1 second | Pause or resume tracking |
 
+## On-screen overlay
+
+While it runs, a small panel stays on top of everything:
+
+- the camera view with your tracked hand and the **yellow box** (the part of the view that maps to the whole screen)
+- a status light and a live tip for what to do next
+- the gesture list, with the gesture you're doing **highlighted**
+- a short getting-started checklist the first time (bring it back with `--tutorial`)
+
+It never takes focus, clicks pass straight through it, and it jumps to the other top corner when the cursor comes near. Use `--mini` for a smaller panel or `--no-overlay` to hide it.
+
 ## Setup (once)
 
 Needs 64-bit Raspberry Pi OS. A Pi 5 runs it smoothly; a Pi 4 works at a lower frame rate.
@@ -30,11 +41,12 @@ Then **log out and back in** (or reboot) so the new permissions apply.
 
 ```bash
 cd ~/air-strings/gesture-mouse
-./run.sh --preview     # with a camera window, good for the first try
-./run.sh               # without the window, lighter on the CPU
+./run.sh               # with the on-screen overlay
+./run.sh --mini        # smaller overlay
+./run.sh --no-overlay  # no overlay, lightest on the CPU
 ```
 
-Press `Ctrl+C` in the terminal (or `q` in the preview window) to stop.
+Press `Ctrl+C` in the terminal to stop.
 
 ## Tuning
 

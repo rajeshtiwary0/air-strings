@@ -9,24 +9,24 @@ Gesture Mouse: control the Raspberry Pi desktop with one hand in front of a came
   Fast swipe, open palm   -> next / previous browser tab
   Fist held 1 second      -> pause / resume (so your hand is free again)
 
+An always-on-top overlay shows the camera, your tracked hand, the gestures, and live tips.
+It hops to the other top corner when the cursor comes near, and clicks pass straight through it.
 Works on Wayland and X11: the cursor is moved through a virtual input device (/dev/uinput).
-Run ./install.sh once, log out and back in, then ./run.sh  (add --preview to see the camera).
 """
-import argparse, glob, math, os, shutil, subprocess, sys, time, urllib.request
+import argparse, glob, json, math, os, shutil, subprocess, sys, threading, time, urllib.request
 
 # keep the terminal readable: silence MediaPipe/TensorFlow/OpenCV start-up chatter
 os.environ.setdefault("GLOG_minloglevel", "2")
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
 os.environ.setdefault("LIBCAMERA_LOG_LEVELS", "*:ERROR")
-# OpenCV's bundled Qt has no Wayland plugin; draw the preview window through XWayland instead
-if os.environ.get("WAYLAND_DISPLAY"):
-    os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "hand_landmarker.task")
+STATE_FILE = os.path.expanduser("~/.config/gesture-mouse/state.json")
+THUMB_W, THUMB_H = 268, 201
 
 
 def parse_args():
@@ -40,7 +40,10 @@ def parse_args():
     p.add_argument("--smooth", type=float, default=1.0, help="steadiness when still (lower = steadier, laggier)")
     p.add_argument("--speed", type=float, default=8.0, help="responsiveness when moving fast (higher = snappier)")
     p.add_argument("--no-swipe", action="store_true", help="turn off the tab-switch swipe")
-    p.add_argument("--preview", action="store_true", help="show the camera with the tracked hand (uses more CPU)")
+    p.add_argument("--no-overlay", action="store_true", help="run without the on-screen overlay")
+    p.add_argument("--mini", action="store_true", help="smaller overlay: camera and status only, no gesture list")
+    p.add_argument("--tutorial", action="store_true", help="show the getting-started checklist again")
+    p.add_argument("--preview", action="store_true", help=argparse.SUPPRESS)  # older name; the overlay is now always on
     p.add_argument("--dry-run", action="store_true", help="track and print gestures without moving the real cursor")
     return p.parse_args()
 
@@ -255,8 +258,185 @@ def open_camera(choice, w, h):
 
 def notify(msg):
     print(f"\n>> {msg}")
-    if shutil.which("notify-send"):
-        subprocess.Popen(["notify-send", "-t", "1500", "Gesture Mouse", msg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_state(st):
+    try:
+        os.makedirs(os.path.dirname(STATE_FILE), exist_ok=True)
+        with open(STATE_FILE, "w") as f:
+            json.dump(st, f)
+    except Exception:
+        pass
+
+
+TUTORIAL = [("move", "Move the cursor around", "Try it: move your open hand around inside the yellow box"),
+            ("click", "Click something", "Try it: pinch thumb and index finger together, then let go"),
+            ("scroll", "Scroll a page", "Try it: raise index and middle fingers, then move your hand up or down"),
+            ("pause", "Pause and resume", "Try it: make a fist for 1 second, then again to resume")]
+
+
+class Shared:
+    """State the tracking thread publishes for the overlay to draw."""
+    def __init__(self, box, tutorial):
+        self.lock = threading.Lock()
+        self.thumb = None          # mirrored RGB bytes, THUMB_W x THUMB_H
+        self.hand = None           # 21 mirrored, normalised (x, y) points or None
+        self.status = "starting"   # starting / no hand / move / pinch / drag / scroll / fist / paused
+        self.action, self.action_t = None, 0.0
+        self.cursor = None         # (x, y) 0-1 on screen, last place we put the cursor
+        self.in_box = True
+        self.fps = 0.0
+        self.box = box
+        self.tutorial = tutorial   # dict step -> done, or None when finished
+        self.done_t = 0.0          # when the tutorial was completed (for a short "all set")
+        self.running = True
+
+    def flash(self, action):
+        self.action, self.action_t = action, time.monotonic()
+
+
+def track(a, shared, landmarker, read, out, mp):
+    """Camera -> hand landmarks -> gestures -> virtual mouse. Runs in a background thread."""
+    try:
+        import cv2
+    except ImportError:
+        cv2 = None
+    fx, fy = OneEuro(a.smooth, a.speed), OneEuro(a.smooth, a.speed)
+    L, T, R, B = a.box
+    pinch = rpinch = was_pinch = was_rpinch = dragging = paused = False
+    pinch_t = freeze_until = last_right = last_swipe = 0.0
+    fist_t, fist_done, scroll_y, swipe_hist = 0.0, False, None, []
+    last_ts, frames, fps_t = 0, 0, time.monotonic()
+    travel, last_cur, pauses = 0.0, None, 0
+    dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+
+    def tick(step):
+        with shared.lock:
+            t = shared.tutorial
+            if t is not None and not t.get(step):
+                t[step] = True
+                if all(t.get(k) for k, _, _ in TUTORIAL):
+                    shared.tutorial, shared.done_t = None, time.monotonic()
+                    st = load_state(); st["tutorial_done"] = True; save_state(st)
+
+    while shared.running:
+        rgb = read()
+        if rgb is None:
+            continue
+        now = time.monotonic()
+        ts = max(last_ts + 1, int(now * 1000)); last_ts = ts
+        res = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+        h, w = rgb.shape[:2]
+        frames += 1
+        thumb = cv2.flip(cv2.resize(rgb, (THUMB_W, THUMB_H), interpolation=cv2.INTER_AREA), 1).tobytes() if cv2 is not None else None
+        status, hand, in_box, cursor = "no hand", None, True, None
+
+        if not res.hand_landmarks:
+            if dragging:
+                out.button("left", False); dragging = False
+            pinch = rpinch = was_pinch = was_rpinch = False
+            scroll_y, swipe_hist, fist_t = None, [], 0.0
+            fx.reset(); fy.reset()
+            if paused:
+                status = "paused"
+        else:
+            lm = res.hand_landmarks[0]
+            P = [(p.x * w / h, p.y) for p in lm]          # aspect-corrected, for distances
+            Nm = [(1 - p.x, p.y) for p in lm]              # mirrored, for screen position
+            hand = Nm
+            size = dist(P[0], P[9]) or 1e-6
+            ext = [dist(P[t], P[0]) / (dist(P[m], P[0]) or 1e-6) for t, m in ((8, 5), (12, 9), (16, 13), (20, 17))]
+            up = [r > 1.5 for r in ext]
+            curled = [r < 1.25 for r in ext]
+            fist = all(curled) and dist(P[4], P[5]) / size < 0.6
+            pi_d, pm_d = dist(P[4], P[8]) / size, dist(P[4], P[12]) / size
+            pinch = (not fist) and ext[0] > 0.85 and pi_d < (0.45 if pinch else 0.3)
+            rpinch = (not fist) and (not pinch) and ext[1] > 0.85 and pm_d < (0.45 if rpinch else 0.3)
+            scroll_pose = up[0] and up[1] and curled[2] and curled[3] and pi_d > 0.45
+            open_palm = all(up)
+            ax = sum(Nm[i][0] for i in (0, 5, 9, 13)) / 4
+            ay = sum(Nm[i][1] for i in (0, 5, 9, 13)) / 4
+            in_box = L - 0.03 <= ax <= R + 0.03 and T - 0.03 <= ay <= B + 0.03
+
+            if fist:
+                fist_t = fist_t or now
+                if now - fist_t > 1.0 and not fist_done:
+                    paused, fist_done = not paused, True
+                    pauses += 1
+                    if dragging:
+                        out.button("left", False); dragging = False
+                    shared.flash("pause")
+                    notify("Paused - make a fist again to resume" if paused else "Resumed")
+                    if pauses >= 2:
+                        tick("pause")
+            else:
+                fist_t, fist_done = 0.0, False
+
+            if paused or fist:
+                status = "paused" if paused else "fist"
+            else:
+                sx = min(max((ax - L) / (R - L), 0), 1)
+                sy = min(max((ay - T) / (B - T), 0), 1)
+                px, py = fx(sx, now), fy(sy, now)
+
+                if scroll_pose:
+                    status = "scroll"
+                    if scroll_y is None:
+                        scroll_y = sy
+                    steps = int((scroll_y - sy) / 0.035)
+                    if steps:
+                        out.wheel(steps); scroll_y -= steps * 0.035
+                        shared.flash("scroll"); tick("scroll")
+                else:
+                    scroll_y = None
+                    status = "drag" if dragging else "pinch" if pinch else "move"
+                    if pinch and not was_pinch:
+                        pinch_t, freeze_until = now, now + 0.15
+                    if pinch and not dragging and now - pinch_t > 0.38:
+                        out.button("left", True); dragging = True
+                    if not pinch and was_pinch:
+                        if dragging:
+                            out.button("left", False); dragging = False
+                        else:
+                            out.click("left"); shared.flash("click"); tick("click")
+                        freeze_until = now + 0.12
+                    if rpinch and not was_rpinch and now - last_right > 0.5:
+                        out.click("right"); last_right, freeze_until = now, now + 0.2
+                        shared.flash("right")
+                    if not a.no_swipe and open_palm:
+                        swipe_hist = [s for s in swipe_hist if now - s[0] < 0.3] + [(now, Nm[0][0])]
+                        dx = swipe_hist[-1][1] - swipe_hist[0][1]
+                        if abs(dx) > 0.22 and now - last_swipe > 0.8:
+                            out.next_tab(dx > 0); last_swipe, swipe_hist = now, []
+                            shared.flash("swipe")
+                    else:
+                        swipe_hist = []
+                    if now >= freeze_until:
+                        out.move(px, py)
+                        cursor = (px, py)
+                        if last_cur is not None:
+                            travel += dist(cursor, last_cur)
+                            if travel > 1.0:
+                                tick("move")
+                        last_cur = cursor
+            was_pinch, was_rpinch = pinch, rpinch
+
+        if now - fps_t >= 1:
+            shared.fps = frames / (now - fps_t)
+            print(f"\r{shared.fps:4.1f} fps | {status:8s}", end="", flush=True)
+            frames, fps_t = 0, now
+        with shared.lock:
+            shared.thumb, shared.hand, shared.status, shared.in_box = thumb, hand, status, in_box
+            if cursor is not None:
+                shared.cursor = cursor
 
 
 def main():
@@ -279,124 +459,32 @@ def main():
         num_hands=1, min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5, min_tracking_confidence=0.5))
     read, release = open_camera(a.camera, a.width, a.height)
     out = VirtualInput(dry=a.dry_run)
-    cv2 = None
-    if a.preview:
-        import cv2
 
-    fx, fy = OneEuro(a.smooth, a.speed), OneEuro(a.smooth, a.speed)
-    L, T, R, B = a.box
-    pinch = rpinch = was_pinch = was_rpinch = dragging = paused = False
-    pinch_t = freeze_until = last_right = last_swipe = 0.0
-    fist_t, fist_done, scroll_y, swipe_hist = 0.0, False, None, []
-    last_ts, frames, fps_t, status = 0, 0, time.monotonic(), "starting"
-    dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+    st = load_state()
+    tutorial = {k: False for k, _, _ in TUTORIAL} if (a.tutorial or not st.get("tutorial_done")) else None
+    shared = Shared(a.box, tutorial)
+    worker = threading.Thread(target=track, args=(a, shared, landmarker, read, out, mp), daemon=True)
 
     print("Gesture Mouse running. Fist for 1 second pauses/resumes. Ctrl+C to quit.")
     try:
-        while True:
-            rgb = read()
-            if rgb is None:
-                continue
-            now = time.monotonic()
-            ts = max(last_ts + 1, int(now * 1000)); last_ts = ts
-            res = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
-            h, w = rgb.shape[:2]
-            frames += 1
-
-            if not res.hand_landmarks:
-                if dragging:
-                    out.button("left", False); dragging = False
-                pinch = rpinch = was_pinch = was_rpinch = False
-                scroll_y, swipe_hist, fist_t = None, [], 0.0
-                fx.reset(); fy.reset()
-                status = "paused" if paused else "no hand"
-            else:
-                lm = res.hand_landmarks[0]
-                P = [(p.x * w / h, p.y) for p in lm]          # aspect-corrected, for distances
-                Nm = [(1 - p.x, p.y) for p in lm]              # mirrored, for screen position
-                size = dist(P[0], P[9]) or 1e-6
-                ext = [dist(P[t], P[0]) / (dist(P[m], P[0]) or 1e-6) for t, m in ((8, 5), (12, 9), (16, 13), (20, 17))]
-                up = [r > 1.5 for r in ext]
-                curled = [r < 1.25 for r in ext]
-                fist = all(curled) and dist(P[4], P[5]) / size < 0.6
-                pi_d, pm_d = dist(P[4], P[8]) / size, dist(P[4], P[12]) / size
-                pinch = (not fist) and ext[0] > 1.05 and pi_d < (0.45 if pinch else 0.3)
-                rpinch = (not fist) and (not pinch) and ext[1] > 1.05 and pm_d < (0.45 if rpinch else 0.3)
-                scroll_pose = up[0] and up[1] and curled[2] and curled[3] and pi_d > 0.45
-                open_palm = all(up)
-
-                # fist held for a second toggles pause
-                if fist:
-                    fist_t = fist_t or now
-                    if now - fist_t > 1.0 and not fist_done:
-                        paused, fist_done = not paused, True
-                        if dragging:
-                            out.button("left", False); dragging = False
-                        notify("Paused - make a fist again to resume" if paused else "Resumed")
-                else:
-                    fist_t, fist_done = 0.0, False
-
-                if paused or fist:
-                    status = "paused" if paused else "fist"
-                else:
-                    ax = sum(Nm[i][0] for i in (0, 5, 9, 13)) / 4
-                    ay = sum(Nm[i][1] for i in (0, 5, 9, 13)) / 4
-                    sx = min(max((ax - L) / (R - L), 0), 1)
-                    sy = min(max((ay - T) / (B - T), 0), 1)
-                    px, py = fx(sx, now), fy(sy, now)
-
-                    if scroll_pose:
-                        status = "scroll"
-                        if scroll_y is None:
-                            scroll_y = sy
-                        steps = int((scroll_y - sy) / 0.035)
-                        if steps:
-                            out.wheel(steps); scroll_y -= steps * 0.035
-                    else:
-                        scroll_y = None
-                        status = "drag" if dragging else "pinch" if pinch else "move"
-                        if pinch and not was_pinch:
-                            pinch_t, freeze_until = now, now + 0.15
-                        if pinch and not dragging and now - pinch_t > 0.38:
-                            out.button("left", True); dragging = True
-                        if not pinch and was_pinch:
-                            if dragging:
-                                out.button("left", False); dragging = False
-                            else:
-                                out.click("left")
-                            freeze_until = now + 0.12
-                        if rpinch and not was_rpinch and now - last_right > 0.5:
-                            out.click("right"); last_right, freeze_until = now, now + 0.2
-                        if not a.no_swipe and open_palm:
-                            swipe_hist = [s for s in swipe_hist if now - s[0] < 0.3] + [(now, Nm[0][0])]
-                            dx = swipe_hist[-1][1] - swipe_hist[0][1]
-                            if abs(dx) > 0.22 and now - last_swipe > 0.8:
-                                out.next_tab(dx > 0); last_swipe, swipe_hist = now, []
-                                status = "swipe"
-                        else:
-                            swipe_hist = []
-                        if now >= freeze_until:
-                            out.move(px, py)
-                was_pinch, was_rpinch = pinch, rpinch
-
-            if now - fps_t >= 2:
-                print(f"\r{frames / (now - fps_t):4.1f} fps | {status:8s}", end="", flush=True)
-                frames, fps_t = 0, now
-
-            if cv2 is not None:
-                bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-                bgr = cv2.flip(bgr, 1)
-                cv2.rectangle(bgr, (int(L * w), int(T * h)), (int(R * w), int(B * h)), (74, 200, 255), 2)
-                if res.hand_landmarks:
-                    for p in res.hand_landmarks[0]:
-                        cv2.circle(bgr, (int((1 - p.x) * w), int(p.y * h)), 3, (120, 255, 125), -1)
-                cv2.putText(bgr, status, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
-                cv2.imshow("Gesture Mouse (q to quit)", bgr)
-                if cv2.waitKey(1) & 0xFF == ord("q"):
-                    break
+        overlay = None
+        if not a.no_overlay:
+            try:
+                import overlay
+            except Exception as err:
+                print(f"(Overlay unavailable, running without it: {err})")
+                overlay = None
+        worker.start()
+        if overlay is not None:
+            overlay.run(shared, worker, mini=a.mini, tutorial=TUTORIAL)
+        else:
+            while worker.is_alive():
+                worker.join(0.5)
     except KeyboardInterrupt:
         pass
     finally:
+        shared.running = False
+        worker.join(2) if worker.is_alive() else None
         print("\nStopping.")
         out.close()
         release()
