@@ -106,16 +106,19 @@ a{color:var(--gold)}
     <h1>Air <span>Race</span></h1>
     <p class="lead">Drive with an invisible steering wheel. Beat the clock, pass checkpoints for time, and race the ghost of your best lap.</p>
     <ul class="steps">
-      <li><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="13" fill="none" stroke="#ffc84a" stroke-width="3"/><path d="M4 17h26" stroke="#ffc84a" stroke-width="3" transform="rotate(-18 17 17)"/></svg><p><strong>Steer:</strong> hold both hands up as if gripping a wheel, and tilt it.</p></li>
-      <li><svg viewBox="0 0 34 34" aria-hidden="true"><rect x="6" y="6" width="22" height="22" rx="4" fill="none" stroke="#ff6b6b" stroke-width="3"/><path d="M12 12v10M17 10v12M22 12v10" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round"/></svg><p><strong>Gas</strong> is automatic. <strong>Brake:</strong> open both hands. Drop your hands to <strong>pause</strong>.</p></li>
-      <li><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 26 17 6l9 20-9-6z" fill="#ffc84a"/></svg><p><strong>Nitro:</strong> push both hands toward the camera.</p></li>
+      <li><svg viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="13" fill="none" stroke="#ffc84a" stroke-width="3"/><path d="M4 17h26" stroke="#ffc84a" stroke-width="3" transform="rotate(-18 17 17)"/></svg><p id="stepSteer"><strong>Steer:</strong> hold both hands up as if gripping a wheel, and tilt it.</p></li>
+      <li><svg viewBox="0 0 34 34" aria-hidden="true"><rect x="6" y="6" width="22" height="22" rx="4" fill="none" stroke="#ff6b6b" stroke-width="3"/><path d="M12 12v10M17 10v12M22 12v10" stroke="#ff6b6b" stroke-width="3" stroke-linecap="round"/></svg><p id="stepBrake"><strong>Gas</strong> is automatic. <strong>Brake:</strong> open both hands. Drop your hands to <strong>pause</strong>.</p></li>
+      <li><svg viewBox="0 0 34 34" aria-hidden="true"><path d="M8 26 17 6l9 20-9-6z" fill="#ffc84a"/></svg><p id="stepNitro"><strong>Nitro:</strong> push both hands toward the camera.</p></li>
     </ul>
+    <p class="small" id="wkInfo" style="margin:-4px 0 10px"></p>
     <div class="opts">
       <div class="opt"><span>Car</span><div class="seg"><button id="openGarage" class="carbtn"><canvas id="carThumb" width="144" height="84"></canvas><span id="carName">GT coupe</span></button></div></div>
       <div class="opt"><span>Track</span><div class="seg" id="trackSeg"><button data-v="hills">Sunset Hills</button><button data-v="coast">Coast Road</button></div></div>
       <div class="opt"><span>Time</span><div class="seg" id="timeSeg"><button data-v="day">Day</button><button data-v="night">Night</button></div></div>
       <div class="opt"><span>View</span><div class="seg" id="viewSeg"><button data-v="tpp">Chase</button><button data-v="fpp">Cockpit</button></div></div>
       <div class="opt"><span>Head look</span><div class="seg" id="headSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="opt"><span>Steering</span><div class="seg" id="gripSeg"><button data-v="two">Two hands</button><button data-v="one">One hand</button></div></div>
+      <div class="opt"><span>Workout</span><div class="seg" id="wkSeg"><button data-v="off">Off</button><button data-v="light">Light</button><button data-v="medium">Medium</button><button data-v="strong">Strong</button></div></div>
       <div class="opt"><span>Music</span><div class="seg" id="musicSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
     </div>
     <div class="go">
@@ -267,7 +270,66 @@ let state='title',mode='touch',pos=0,px=0,speed=0,steer=0,roll=0,screech=0,nitro
 let msg=null,shakeT=0,countT=0,skyOff=0,hillOff=0,best=0,parts=[],stats=null;
 let raceT=0,lapStartT=0,lapStartZ=0,rec=[],lastRec=-1,bestLap=null,ghost=null,lastLapT=0;
 const keys=new Set(),touch={left:false,right:false,brake:false,nitro:false};
-const cam={on:false,n:0,steer:0,brake:false,nitro:false,hands:[],brakeN:0,base:0,open2:0,seen2:0,lost:0};
+const cam={on:false,n:0,steer:0,brake:false,nitro:false,hands:[],brakeN:0,base:0,open2:0,seen2:0,lost:0,tilt0:null};
+let grip=store.get('airRaceGrip','two'),wkLevel=store.get('airRaceWorkout','off');
+// ---------- workout: moves you do with your arms while the car drives itself ----------
+const EX={
+  press:{name:'Chest press',tip:'Push both hands straight at the camera, then pull them back to your chest',mus:'Chest · shoulders · triceps'},
+  fly:{name:'Chest fly',tip:'Bring your palms together in front of you, then open your arms back out wide',mus:'Chest · upper back'},
+  raise:{name:'Overhead press',tip:'Push both hands up above your head, then lower them to your shoulders',mus:'Shoulders · triceps'},
+  punch:{name:'Punches',tip:'Punch toward the camera, left then right, pulling each fist back',mus:'Shoulders · arms · heart rate'}};
+const EX_ORDER=['press','fly','raise','punch'];
+const WK_LV={light:{reps:6,gap:45,rest:12},medium:{reps:10,gap:35,rest:10},strong:{reps:14,gap:25,rest:8}};
+const wk={phase:'drive',t:0,ex:'press',idx:0,reps:0,target:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0,lastY:0};
+function wkOn(){return wkLevel!=='off'&&mode==='camera'}
+function wkAuto(){return wkOn()&&state==='race'&&wk.phase!=='drive'}
+function wkReset(){Object.assign(wk,{phase:'drive',t:0,idx:0,reps:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0})}
+function speak(t){try{if(!audioOn()||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1.08;u.volume=.9;speechSynthesis.speak(u)}catch(e){}}
+function wkTick(dt){
+  if(!wkOn())return false;const L=WK_LV[wkLevel];wk.t+=dt;
+  if(wk.phase==='drive'&&wk.t>=L.gap){wk.phase='intro';wk.t=0;wk.ex=EX_ORDER[wk.idx%EX_ORDER.length];wk.reps=0;wk.stage=0;wk.prog=0;wk.base=null;wk.cal=[];wk.side=0;
+    wk.target=L.reps;say('Autopilot on','#7dffb2');beep(520,.12,'sine',.15);beep(780,.16,'sine',.15,.12);speak(EX[wk.ex].name+', '+wk.target+' reps')}
+  else if(wk.phase==='intro'&&wk.t>=3.2){wk.phase='set';wk.t=0;beep(880,.2,'square',.12);speak('Go')}
+  else if(wk.phase==='set'){wk.setT+=dt;if(wk.reps>=wk.target||wk.t>=Math.max(40,wk.target*4))wkDone()}
+  else if(wk.phase==='rest'&&wk.t>=L.rest){wk.phase='drive';wk.t=0;say('Back to you - take the wheel','#ffc84a');speak('Take the wheel');beep(660,.1,'square',.12);beep(990,.14,'square',.12,.1)}
+  return wk.phase!=='drive';
+}
+function wkDone(){
+  const full=wk.reps>=wk.target;wk.log[wk.ex]=(wk.log[wk.ex]||0)+wk.reps;wk.sets++;wk.idx++;
+  const bonus=full?300:wk.reps*20;score+=bonus;nitro=Math.min(1,nitro+(full?.4:.15));
+  say(full?'Set complete! +'+bonus:'Good effort +'+bonus,'#7dffb2');speak(full?'Set complete. Rest and shake out your arms':'Good effort. Rest');
+  beep(660,.1,'square',.12);beep(880,.1,'square',.12,.1);beep(1320,.25,'square',.12,.2);emit(W/2,H*.35,40,'#7dffb2',320,.8,3);
+  wk.phase='rest';wk.t=0;
+  const day=new Date().toISOString().slice(0,10),lg=store.get('airRaceWkLog',{});lg[day]=(lg[day]||0)+wk.reps;store.set('airRaceWkLog',lg);
+}
+function wkWeek(){const lg=store.get('airRaceWkLog',{}),now=Date.now();let r=0,d=0;for(const k in lg){if(now-new Date(k).getTime()<7*864e5){r+=lg[k];d++}}return{r,d}}
+function wkRep(){
+  wk.reps++;wk.stage=0;wk.prog=0;score+=40;nitro=Math.min(1,nitro+.05);
+  beep(600+wk.reps*40,.09,'sine',.2);const g=carGeom();emit(W/2,H*.2,10,'#ffd34d',180,.5,3);
+  if(wk.reps<wk.target)speak(String(wk.reps));
+}
+// rep counting from hand size (toward camera), height and spread, with hysteresis so jitter never counts
+function wkMove(hands,asp){
+  if(wk.phase!=='intro'&&wk.phase!=='set')return;
+  const two=hands.length===2,L=hands[0],Rh=hands[1];
+  const m=two?{size:(L.size+Rh.size)/2,y:(L.c.y+Rh.c.y)/2,d:Math.abs(Rh.c.x-L.c.x)*asp,sl:L.size,sr:Rh.size}:null;
+  if(wk.phase==='intro'){if(m){wk.cal.push(m);if(wk.cal.length>40)wk.cal.shift();const n=wk.cal.length,a=k=>wk.cal.reduce((s,q)=>s+q[k],0)/n;wk.base={size:a('size'),y:a('y'),d:a('d'),sl:a('sl'),sr:a('sr')}}return}
+  if(!wk.base){if(m)wk.base={...m};return}
+  const b=wk.base;
+  if(wk.ex==='raise'&&!two){if(wk.stage===0&&wk.lastY<b.y-.12){wk.stage=1;wk.prog=1}return} // hands left the top of the frame = up
+  if(!m)return;wk.lastY=m.y;
+  if(wk.ex==='press'){const r=m.size/b.size;wk.prog=clamp((r-1)/.3,0,1);if(wk.stage===0&&r>1.3)wk.stage=1;else if(wk.stage===1&&r<1.12)wkRep()}
+  else if(wk.ex==='raise'){const up=b.y-m.y;wk.prog=clamp(up/.22,0,1);if(wk.stage===0&&(up>.22||m.y<.1))wk.stage=1;else if(wk.stage===1&&up<.08)wkRep()}
+  else if(wk.ex==='fly'){const r=m.d/b.d;wk.prog=clamp((1-r)/.55,0,1);if(wk.stage===0&&r<.45)wk.stage=1;else if(wk.stage===1&&r>.9)wkRep()}
+  else if(wk.ex==='punch'){const rl=m.sl/b.sl,rr2=m.sr/b.sr,hi=Math.max(rl,rr2),side=rl>rr2?-1:1;wk.prog=clamp((hi-1)/.3,0,1);
+    if(wk.stage===0&&hi>1.3&&side!==wk.side){wk.stage=1;wk.side=side}else if(wk.stage===1&&hi<1.12)wkRep()}
+  if(wk.stage===1)wk.prog=1;
+}
+function autoLane(){
+  const b=findSeg(pos+PLAYER_Z).i,clear=L=>{for(let k=1;k<70;k++){const sg=segs[(b+k)%N];if(sg.cars.some(c=>Math.abs(c.offset-L)<.42))return k}return 70};
+  let best=wk.lane,bd=clear(wk.lane);if(bd<45)for(const L of[-.62,0,.62]){const d=clear(L);if(d>bd+6){bd=d;best=L}}
+  wk.lane=best;return bd;
+}
 function say(text,col){msg={text,col:col||'#fff8ee',t:performance.now()}}
 const fmtT=s=>{const m=Math.floor(s/60),r=s-m*60;return m+':'+(r<10?'0':'')+r.toFixed(1)};
 function loadBests(){best=store.get('airRaceBest_'+trackKey,0);bestLap=store.get(lapKey(),null)}
@@ -276,14 +338,14 @@ function resetRace(){
   updatePal();buildTrack();makeCars();loadBests();
   pos=0;px=0;speed=0;steer=0;roll=0;nitro=.5;boostOn=false;timeLeft=35;score=0;distAcc=0;lap=1;prevIdx=findSeg(PLAYER_Z).i;parts=[];
   raceT=0;lapStartT=0;lapStartZ=PLAYER_Z;rec=[];lastRec=-1;ghost=bestLap;lastLapT=0;
-  stats={dist:0,top:0,cps:0,orbs:0,bumps:0};
+  stats={dist:0,top:0,cps:0,orbs:0,bumps:0};wkReset();cam.tilt0=null;
 }
 function startCountdown(){state='count';countT=performance.now();loopC=-1;musicStop()}
 function pause(reason){
   if(state!=='race'&&state!=='count')return;state='paused';musicStop();
   $('pauseText').textContent=reason||'Take a breather.';$('paused').classList.remove('hidden');
 }
-function resume(){$('paused').classList.add('hidden');if(mode==='camera'&&cam.n<2){state='wait'}else startCountdown()}
+function resume(){$('paused').classList.add('hidden');if(mode==='camera'&&cam.n<(grip==='one'?1:2)){state='wait'}else startCountdown()}
 function gameOver(){
   state='over';speed=0;musicStop();
   const nb=score>best;if(nb){best=score;store.set('airRaceBest_'+trackKey,best)}
@@ -291,7 +353,10 @@ function gameOver(){
   $('finalBest').textContent=nb&&score>0?'New best score!':'Best: '+best.toLocaleString();
   const st=[[(stats.dist/1000).toFixed(2)+' km','Distance'],[Math.round(stats.top)+' km/h','Top speed'],[bestLap?fmtT(bestLap.time):'–','Best lap'],[stats.cps,'Checkpoints'],[stats.orbs,'Orbs'],[stats.bumps,'Bumps']];
   $('stats').innerHTML=st.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
-  $('againHint').textContent=mode==='camera'?'Or hold both hands open toward the camera for 2 seconds.':'Or press Enter.';
+  if(wk.sets||Object.keys(wk.log).length){const tot=Object.values(wk.log).reduce((a,b)=>a+b,0),wkw=wkWeek();
+    st.push(...Object.entries(wk.log).map(([k,v])=>[v,EX[k].name]),[tot,'Reps this game'],[Math.round(wk.setT)+' s','Exercise time'],[wkw.r,'Reps this week']);
+    $('stats').innerHTML=st.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}
+  $('againHint').textContent=mode==='camera'?(grip==='one'?'Or hold your hand open toward the camera for 2 seconds.':'Or hold both hands open toward the camera for 2 seconds.'):'Or press Enter.';
   $('over').classList.remove('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.add('hidden');noiseHit(.5,600,.5);
 }
 function again(){$('over').classList.add('hidden');$('paused').classList.add('hidden');resetRace();for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');if(mode==='camera')state='wait';else startCountdown()}
@@ -409,13 +474,15 @@ function update(dt){
   }
   if(state!=='race'){speed=0;screech=0;return}
   raceT+=dt;
+  const auto=wkTick(dt);
   const spct=speed/MAXS,dx=dt*2*spct;
   const kSteer=(keys.has('arrowright')||keys.has('d')||touch.right?1:0)-(keys.has('arrowleft')||keys.has('a')||touch.left?1:0);
-  const target=kSteer||(cam.on&&cam.n?cam.steer:0);
-  steer+=(target-steer)*Math.min(1,dt*(kSteer?8:12));
-  braking=keys.has('arrowdown')||keys.has('s')||touch.brake||(cam.on&&cam.brake);
-  const gas=!braking&&(!cam.on||cam.n>0||keys.size>0);
-  const wantN=keys.has(' ')||touch.nitro||(cam.on&&cam.nitro);
+  let target=kSteer||(cam.on&&cam.n?cam.steer:0),clearAhead=70;
+  if(auto){clearAhead=autoLane();target=clamp(pSeg.curve*.3-(px-wk.lane)*1.6,-1,1)} // autopilot keeps lane and dodges traffic
+  steer+=(target-steer)*Math.min(1,dt*(kSteer?8:auto?5:12));
+  braking=!auto&&(keys.has('arrowdown')||keys.has('s')||touch.brake||(cam.on&&cam.brake));
+  const gas=auto?speed<MAXS*(clearAhead<10?.3:.6):!braking&&(!cam.on||cam.n>0||keys.size>0);
+  const wantN=!auto&&(keys.has(' ')||touch.nitro||(cam.on&&cam.nitro));
   boostOn=wantN&&nitro>0&&!braking;if(boostOn)nitro=Math.max(0,nitro-dt*.33);
   const PH=MODELS[car.model].phys,maxS=MAXS*PH.max*(boostOn?1.35:1);
   pos=inc(pos,dt*speed,trackLen);
@@ -424,11 +491,11 @@ function update(dt){
   const off=Math.abs(px)>1;
   if(off&&speed>OFF_LIM*PH.off)speed+=OFF_DEC/PH.off*dt;
   if(trackKey==='coast'&&px<-2.25){speed=MAXS/7;px=-1.9;crash('Splash!');const g=carGeom();emit(g.x-g.pw*.5,g.y-20,30,'#bfe9ff',300,.7,4,80)}
-  if(off)for(const s of pSeg.spr){
+  if(off&&!auto)for(const s of pSeg.spr){
     if(s.type==='bush'||s.type==='umbrella')continue;const sw=({board:1600,lamp:160,chev:400,rock:600,palm:260}[s.type]||700)/RW/2;
     if(Math.abs(px-s.offset)<sw/2+.16){speed=MAXS/6;pos=inc(pSeg.p1.w.z,-PLAYER_Z,trackLen);crash('Ouch!');break}
   }
-  for(const c of pSeg.cars){
+  if(!auto)for(const c of pSeg.cars){
     if(speed>c.speed&&Math.abs(px-c.offset)<CARW){speed=c.speed*(c.speed/speed);pos=inc(c.z,-PLAYER_Z,trackLen);crash('Bump!');break}
   }
   for(const o of pSeg.orbs)if(!o.taken&&Math.abs(px-o.offset)<.3){
@@ -456,7 +523,7 @@ function update(dt){
   distAcc+=dt*speed;stats.dist+=dt*speed*M_PER;stats.top=Math.max(stats.top,speed/MAXS*240);
   if(distAcc>2000){score+=Math.floor(distAcc/2000);distAcc%=2000}
   skyOff+=.0006*pSeg.curve*spct;hillOff+=.0012*pSeg.curve*spct;
-  const before=Math.ceil(timeLeft);timeLeft-=dt;
+  const before=Math.ceil(timeLeft);if(!auto)timeLeft-=dt; // the clock stops while you exercise
   if(timeLeft<=5&&Math.ceil(timeLeft)<before&&timeLeft>0)beep(1200,.06,'square',.1);
   if(timeLeft<=0){timeLeft=0;gameOver()}
 }
@@ -1019,7 +1086,7 @@ function glass(x,y,w,h,r,a){ctx.save();rr(x,y,w,h,r||14);ctx.fillStyle=`rgba(12,
 function stateCol(){return braking&&state==='race'?'#ff6b6b':boostOn?'#7fd3ff':'#ffc84a'}
 // Ghost steering wheel above the car, so you never need to look at the camera window
 function drawWheel(g,now){
-  const r=g.pw*.3,cx=g.x,cy=g.top-r-14,noHands=cam.on&&cam.n===0,one=cam.on&&cam.n===1;
+  const r=g.pw*.3,cx=g.x,cy=g.top-r-14,noHands=cam.on&&cam.n===0&&!wkAuto(),one=cam.on&&cam.n===1&&grip==='two'&&!wkAuto();
   const col=noHands?'rgba(255,255,255,.7)':stateCol(),rot=steer*1.9;
   ctx.save();ctx.translate(cx,cy);ctx.globalAlpha=cam.on?.45:.3;
   ctx.strokeStyle='rgba(255,255,255,.35)';ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,r*1.32,-Math.PI*.8,-Math.PI*.2);ctx.stroke();
@@ -1030,9 +1097,10 @@ function drawWheel(g,now){
   ctx.lineWidth=Math.max(3,r*.1);ctx.beginPath();ctx.moveTo(-r,0);ctx.lineTo(r,0);ctx.moveTo(0,0);ctx.lineTo(0,r);ctx.stroke();
   ctx.beginPath();ctx.arc(0,0,r*.2,0,6.283);ctx.fillStyle=col;ctx.fill();
   ctx.fillStyle='#fff';ctx.fillRect(-r*.06,-r*1.12,r*.12,r*.24);
-  if(cam.on&&cam.n>0){ctx.fillStyle='#fff';for(const sx of cam.n===2?[-1,1]:[1]){ctx.beginPath();ctx.arc(sx*r,0,r*.15,0,6.283);ctx.fill()}}
+  if(cam.on&&cam.n>0&&grip==='one'){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(0,-r,r*.17,0,6.283);ctx.fill()}
+  else if(cam.on&&cam.n>0){ctx.fillStyle='#fff';for(const sx of cam.n===2?[-1,1]:[1]){ctx.beginPath();ctx.arc(sx*r,0,r*.15,0,6.283);ctx.fill()}}
   ctx.restore();
-  const lab=noHands?'Show both hands':one?'Use both hands':braking&&state==='race'?'BRAKE':boostOn?'NITRO':'';
+  const lab=wkAuto()?'AUTOPILOT':noHands?(grip==='one'?'Show your hand':'Show both hands'):one?'Use both hands':braking&&state==='race'?'BRAKE':boostOn?'NITRO':'';
   if(lab){ctx.globalAlpha=.85;shadowText(lab,cx,cy-r-12,13,'#fff8ee','center','700');ctx.globalAlpha=1}
 }
 function drawGauge(cx,cy,r){
@@ -1114,12 +1182,69 @@ function drawCamInto(x,y,w,h){
   ctx.save();rr(x,y,w,h,10);ctx.clip();ctx.translate(x+w,y);ctx.scale(-1,1);ctx.drawImage(video,0,0,w,h);ctx.restore();
   ctx.save();rr(x,y,w,h,10);ctx.clip();ctx.fillStyle='rgba(0,0,0,.25)';ctx.fillRect(x,y,w,h);
   for(const hd of cam.hands){ctx.fillStyle=hd.open?'#ff6b6b':'#7dffb2';for(const p of hd.pts){ctx.beginPath();ctx.arc(x+p.x*w,y+p.y*h,1.6,0,6.283);ctx.fill()}}
-  if(cam.hands.length===2){
+  if(grip==='one'&&cam.hands.length&&!wkAuto()){
+    const G=cam.hands.reduce((a,b)=>b.size>a.size?b:a),p0=G.pts[0],p9=G.pts[9],cx=x+(p0.x+p9.x)/2*w,cy=y+(p0.y+p9.y)/2*h,r=Math.hypot((p9.x-p0.x)*w,(p9.y-p0.y)*h)*1.15;
+    ctx.strokeStyle=cam.brake?'#ff6b6b':cam.nitro?'#7fd3ff':'#ffc84a';ctx.lineWidth=3;ctx.beginPath();ctx.arc(cx,cy,r,0,6.283);ctx.stroke();
+    const a=-Math.PI/2+cam.steer*(Math.PI/5.5);ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+Math.cos(a)*r,cy+Math.sin(a)*r);ctx.stroke();
+  }else if(cam.hands.length===2){
     const a=cam.hands[0].c,b=cam.hands[1].c,ax=x+a.x*w,ay=y+a.y*h,bx=x+b.x*w,by=y+b.y*h,r=Math.hypot(bx-ax,by-ay)/2;
     ctx.strokeStyle=cam.brake?'#ff6b6b':cam.nitro?'#7fd3ff':'#ffc84a';ctx.lineWidth=3;ctx.beginPath();ctx.arc((ax+bx)/2,(ay+by)/2,r,0,6.283);ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
   }
   if(head.on&&head.kp&&viewT>.5)drawFaceInto(x,y,w,h);
   ctx.restore();
+}
+function wrapText(t,x,y,maxW,lh,size,col,font){ctx.font=`${font||'600'} ${size}px Figtree,system-ui,sans-serif`;ctx.fillStyle=col;ctx.textAlign='left';
+  let line='',yy=y;for(const w of t.split(' ')){const tt=line?line+' '+w:w;if(ctx.measureText(tt).width>maxW&&line){ctx.fillText(line,x,yy);line=w;yy+=lh}else line=tt}if(line)ctx.fillText(line,x,yy);return yy}
+// little animated person showing the move
+function drawFigure(cx,cy,u,ex,now){
+  const ph=(now/1000*.75)%1,e=.5-.5*Math.cos(ph*6.283);
+  ctx.save();ctx.translate(cx,cy);ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='rgba(255,248,238,.9)';ctx.lineWidth=u*.11;
+  ctx.beginPath();ctx.arc(0,-u*1.25,u*.27,0,6.283);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(-u*.5,-u*.78);ctx.lineTo(u*.5,-u*.78);ctx.moveTo(0,-u*.98);ctx.lineTo(0,u*.35);ctx.stroke();
+  let hs;
+  if(ex==='press')hs=[[-.3,-.55,.13+.15*e],[.3,-.55,.13+.15*e]];
+  else if(ex==='fly')hs=[[-(.1+.85*(1-e)),-.6,.14],[.1+.85*(1-e),-.6,.14]];
+  else if(ex==='raise')hs=[[-.55,-.78-e*.95,.14],[.55,-.78-e*.95,.14]];
+  else{const a=ph<.5?Math.sin(ph*2*Math.PI):0,b=ph>=.5?Math.sin((ph-.5)*2*Math.PI):0;hs=[[-.28,-.6,.13+.16*a],[.28,-.6,.13+.16*b]]}
+  for(const[i,[hx,hy,r]]of hs.entries()){const sx=(i?1:-1)*.5,ex2=(hx+sx)/2+(i?1:-1)*.12,ey=(hy-.78)/2+(ex==='raise'?.05:.18);
+    ctx.strokeStyle='rgba(255,248,238,.9)';ctx.beginPath();ctx.moveTo(sx*u,-u*.78);ctx.lineTo(ex2*u,ey*u);ctx.lineTo(hx*u,hy*u);ctx.stroke();
+    ctx.fillStyle='#ffc84a';ctx.beginPath();ctx.arc(hx*u,hy*u,r*u,0,6.283);ctx.fill()}
+  if(ex==='press'||ex==='punch'){ctx.fillStyle='rgba(255,200,74,.8)';ctx.font=`800 ${u*.32}px Figtree,system-ui,sans-serif`;ctx.textAlign='center';ctx.fillText('toward camera',0,u*.75)}
+  ctx.restore();
+}
+function drawWorkout(now,sm){
+  const L=WK_LV[wkLevel];if(!L||state==='title')return;
+  if(wk.phase==='drive'){
+    if(state!=='race')return;const left=Math.ceil(L.gap-wk.t),t=`Next workout in ${left}s · ${EX[EX_ORDER[wk.idx%EX_ORDER.length]].name}`;
+    ctx.font='700 12px Figtree,system-ui,sans-serif';const tw=ctx.measureText(t).width+24,y=sm?78:94;
+    glass(64,y,tw,24,10);text(t,76,y+16,12,left<=5?'#7dffb2':'rgba(255,248,238,.85)','left','700');return;
+  }
+  const ex=EX[wk.ex],cw=Math.min(sm?330:440,W-24),ch=sm?150:178,x=(W-cw)/2,y=Math.max(sm?120:170,H*.3),u=sm?28:38;
+  glass(x,y,cw,ch,18,.84);
+  ctx.save();rr(x,y,cw,4,2);ctx.fillStyle='#7dffb2';ctx.fill();ctx.restore();
+  text('AUTOPILOT ON',x+cw-14,y+20,10,'#7dffb2','right','800');
+  if(wk.phase==='rest'){
+    drawFigure(x+u*2,y+ch*.62,u,'fly',now*0);
+    text('Rest',x+u*4,y+(sm?44:52),sm?22:28,'#fff8ee','left');
+    wrapText('Drop your arms, roll your shoulders and shake them out.',x+u*4,y+(sm?68:80),cw-u*4-16,17,sm?12:14,'rgba(255,248,238,.85)');
+    const rl=Math.max(0,L.rest-wk.t);text(Math.ceil(rl)+'s',x+cw-24,y+ch-22,sm?24:30,'#ffc84a','right');
+    const ww=wkWeek();text(`${wk.sets} set${wk.sets===1?'':'s'} done · ${ww.r} reps this week`,x+u*4,y+ch-16,11,'rgba(255,248,238,.6)','left','700');
+    return;
+  }
+  drawFigure(x+u*2,y+ch*.6,u,wk.ex,now);
+  text(ex.name,x+u*4,y+(sm?40:48),sm?18:24,'#fff8ee','left');
+  const ty=wrapText(ex.tip,x+u*4,y+(sm?60:72),cw-u*4-90,16,sm?11:13,'rgba(255,248,238,.85)');
+  text(ex.mus,x+u*4,ty+18,11,'#ffc84a','left','700');
+  const rcx=x+cw-48,rcy=y+ch*.58,rr0=sm?28:34;
+  ctx.save();ctx.lineWidth=6;ctx.lineCap='round';ctx.strokeStyle='rgba(255,255,255,.12)';ctx.beginPath();ctx.arc(rcx,rcy,rr0,0,6.283);ctx.stroke();
+  ctx.strokeStyle='#7dffb2';ctx.beginPath();ctx.arc(rcx,rcy,rr0,-1.571,-1.571+6.283*(wk.reps/wk.target));ctx.stroke();ctx.restore();
+  if(wk.phase==='intro'){text(String(Math.max(1,Math.ceil(3.2-wk.t))),rcx,rcy+10,sm?26:30,'#ffc84a');text('get ready',rcx,rcy+rr0+16,10,'rgba(255,248,238,.7)','center','700')}
+  else{text(String(wk.reps),rcx,rcy+8,sm?24:28,'#fff8ee');text('of '+wk.target,rcx,rcy+rr0+16,10,'rgba(255,248,238,.7)','center','700')}
+  // how far into the current rep you are
+  const bx=x+u*4,bw=cw-u*4-90,by=y+ch-22;ctx.save();rr(bx,by,bw,8,4);ctx.fillStyle='rgba(255,255,255,.12)';ctx.fill();
+  if(wk.phase==='set'){rr(bx,by,bw*wk.prog,8,4);ctx.fillStyle=wk.stage?'#7dffb2':'#ffc84a';ctx.fill()}ctx.restore();
+  const need=cam.n<2&&!(wk.ex==='raise'&&wk.stage===1);
+  text(wk.phase==='intro'?'Hold your hands where you normally steer':need?'Show both hands to the camera':wk.stage?'Now back':'Go!',bx,by-6,11,need?'#ff8a7a':'rgba(255,248,238,.7)','left','700');
 }
 function drawHud(now){
   if(state==='title')return;
@@ -1163,7 +1288,8 @@ function drawHud(now){
     for(let i=0;i<3;i++){ctx.beginPath();ctx.arc(lx+(i-1)*lr*3,ly,lr,0,6.283);ctx.fillStyle=c<=0?'#4bd97f':i<4-c?'#ff4a3d':'rgba(255,255,255,.15)';ctx.fill()}
     shadowText(c>0?String(c):'GO!',W/2,H*.32+(sm?62:92),sm?50:76,c>0?'#fff8ee':'#7dffb2');
   }
-  if(state==='wait')shadowText(cam.n===1?'Now raise your other hand':'Hold up both hands like a steering wheel',W/2,H*.38,sm?16:22,'#fff8ee','center','700');
+  if(state==='wait')shadowText(grip==='one'?'Raise one hand, loosely closed, and hold it still':cam.n===1?'Now raise your other hand':'Hold up both hands like a steering wheel',W/2,H*.38,sm?16:22,'#fff8ee','center','700');
+  if(wkOn()&&state!=='over')drawWorkout(now,sm);
   if(msg&&now-msg.t<1400){const a=1-(now-msg.t)/1400;ctx.globalAlpha=a;shadowText(msg.text,W/2,H*.27+(1-a)*-10,sm?20:28,msg.col);ctx.globalAlpha=1}
   if(state==='over'&&cam.on&&cam.open2>0){const p=Math.min((now-cam.open2)/2000,1);ctx.beginPath();ctx.arc(W/2,H*.9,22,-1.571,-1.571+6.283*p);ctx.strokeStyle='#ffc84a';ctx.lineWidth=5;ctx.stroke()}
 }
@@ -1189,22 +1315,37 @@ function readHands(now){
     return{pts,c:{x:cx/5,y:cy/5},size:sz,open:ext.every(r=>r>1.55),thumbUp:ext.every(r=>r<1.3)&&dist(P[4],P[5])/sz>.55&&(P[4].y-P[2].y)/sz<-.3};
   }).sort((a,b)=>a.c.x-b.c.x);
   cam.hands=hands;cam.n=hands.length;
-  if(hands.length===2){
-    cam.lost=0;
-    const[L,R]=hands,ang=Math.atan2((R.c.y-L.c.y),(R.c.x-L.c.x)*asp);
-    let s=ang/(Math.PI/4.5);if(Math.abs(s)<.07)s=0;cam.steer=clamp(s,-1,1);
-    cam.brakeN=L.open&&R.open?cam.brakeN+1:0;cam.brake=cam.brakeN>=3;
-    if(L.thumbUp&&R.thumbUp){if(!cam.tu)cam.tu=now;if(now-cam.tu>800&&!cam.tuDone){cam.tuDone=true;setView(view==='fpp'?'tpp':'fpp')}}else{cam.tu=0;cam.tuDone=false}
-    const avg=(L.size+R.size)/2;if(!cam.base)cam.base=avg;
-    if(cam.nitro){if(avg<cam.base*1.14)cam.nitro=false}else{if(avg>cam.base*1.3)cam.nitro=true;else cam.base+=(avg-cam.base)*.015}
+  const auto=wkAuto();if(auto)wkMove(hands,asp);
+  const one=grip==='one',ready=one?hands.length>=1:hands.length===2;
+  if(ready){
+    cam.lost=0;let G;
+    if(one){
+      // one hand: tilt it like a joystick or the top of a wheel; works with your elbow resting on the desk
+      G=hands.reduce((a,b)=>b.size>a.size?b:a);const P0=G.pts[0],P9=G.pts[9];
+      const ang=Math.atan2((P9.x-P0.x)*asp,P0.y-P9.y);
+      if(state==='wait'||state==='count'||cam.tilt0==null)cam.tilt0=cam.tilt0==null?ang:cam.tilt0+(ang-cam.tilt0)*.08;
+      let d=ang-cam.tilt0;d=Math.sign(d)*Math.max(0,Math.abs(d)-.06);cam.steer=clamp(d/(Math.PI/5.5),-1,1);
+      cam.brakeN=G.open?cam.brakeN+1:0;
+    }else{
+      const[L,R]=hands,ang=Math.atan2((R.c.y-L.c.y),(R.c.x-L.c.x)*asp);
+      let s=ang/(Math.PI/4.5);if(Math.abs(s)<.07)s=0;cam.steer=clamp(s,-1,1);
+      cam.brakeN=L.open&&R.open?cam.brakeN+1:0;
+    }
+    cam.brake=cam.brakeN>=3&&!auto;
+    const tu=one?G.thumbUp:hands[0].thumbUp&&hands[1].thumbUp;
+    if(tu&&!auto){if(!cam.tu)cam.tu=now;if(now-cam.tu>800&&!cam.tuDone){cam.tuDone=true;setView(view==='fpp'?'tpp':'fpp')}}else{cam.tu=0;cam.tuDone=false}
+    const avg=one?G.size:(hands[0].size+hands[1].size)/2;if(!cam.base)cam.base=avg;
+    if(auto)cam.nitro=false;
+    else if(cam.nitro){if(avg<cam.base*1.14)cam.nitro=false}else{if(avg>cam.base*1.3)cam.nitro=true;else cam.base+=(avg-cam.base)*.015}
     if(!cam.seen2)cam.seen2=now;
     if(state==='wait'&&now-cam.seen2>500)startCountdown();
     if(state==='paused'&&cam.pausedByHands&&now-cam.seen2>600){cam.pausedByHands=false;$('paused').classList.add('hidden');startCountdown()}
-    if(state==='over'){if(cam.brake){if(!cam.open2)cam.open2=now;if(now-cam.open2>2000){cam.open2=0;again()}}else cam.open2=0}
+    if(state==='over'){if(cam.brake||(one&&G.open)){if(!cam.open2)cam.open2=now;if(now-cam.open2>2000){cam.open2=0;again()}}else cam.open2=0}
   }else{
     cam.seen2=0;cam.brakeN=0;cam.brake=false;cam.nitro=false;cam.open2=0;
     cam.steer=hands.length===1?clamp((hands[0].c.x-.5)*2.6,-1,1):0;
-    if(hands.length===0&&state==='race'){if(!cam.lost)cam.lost=now;if(now-cam.lost>1500){cam.pausedByHands=true;pause('Paused because your hands left the camera. Raise both hands to carry on.')}}
+    // during a workout set or rest the car drives itself, so dropping your arms is fine
+    if(hands.length===0&&state==='race'&&!auto){if(!cam.lost)cam.lost=now;if(now-cam.lost>1500){cam.pausedByHands=true;pause(one?'Paused because your hand left the camera. Raise it to carry on.':'Paused because your hands left the camera. Raise both hands to carry on.')}}
     else cam.lost=0;
   }
 }
@@ -1224,6 +1365,14 @@ function loop(t){
 function setStatus(t,err){$('status').textContent=t;$('status').classList.toggle('err',!!err)}
 function syncOpts(){
   for(const b of $('viewSeg').children)b.setAttribute('aria-pressed',b.dataset.v===view);
+  for(const b of $('gripSeg').children)b.setAttribute('aria-pressed',b.dataset.v===grip);
+  for(const b of $('wkSeg').children)b.setAttribute('aria-pressed',b.dataset.v===wkLevel);
+  const one=grip==='one';
+  $('stepSteer').innerHTML=one?'<strong>Steer:</strong> raise one hand, loosely closed, and tilt it left or right like a joystick. You can rest your elbow on the desk.':'<strong>Steer:</strong> hold both hands up as if gripping a wheel, and tilt it.';
+  $('stepBrake').innerHTML=one?'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open your hand. Drop it to <strong>pause</strong>.':'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open both hands. Drop your hands to <strong>pause</strong>.';
+  $('stepNitro').innerHTML=one?'<strong>Nitro:</strong> push your hand toward the camera.':'<strong>Nitro:</strong> push both hands toward the camera.';
+  const L=WK_LV[wkLevel],ww=wkWeek();
+  $('wkInfo').textContent=L?`Workout: every ${L.gap}s the car drives itself while you do ${L.reps} reps of chest press, chest fly, overhead press or punches. The clock stops while you exercise. Stop if anything hurts.${ww.r?` This week: ${ww.r} reps.`:''}`:'';
   for(const b of $('headSeg').children)b.setAttribute('aria-pressed',(b.dataset.v==='on')===head.on);
   for(const b of $('trackSeg').children)b.setAttribute('aria-pressed',b.dataset.v===trackKey);
   for(const b of $('timeSeg').children)b.setAttribute('aria-pressed',(b.dataset.v==='night')===night);
@@ -1235,6 +1384,8 @@ function syncOpts(){
 }
 $('trackSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;trackKey=v;store.set('airRaceTrack',v);resetRace();syncOpts()});
 $('timeSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;night=v==='night';store.set('airRaceNight',night);updatePal();syncOpts()});
+$('gripSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;grip=v;store.set('airRaceGrip',v);cam.tilt0=null;syncOpts()});
+$('wkSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;wkLevel=v;store.set('airRaceWorkout',v);syncOpts()});
 $('headSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;head.on=v==='on';store.set('airRaceHead',head.on);syncOpts()});
 $('viewSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(v)setView(v)});
 $('viewBtn').addEventListener('click',()=>setView(view==='fpp'?'tpp':'fpp'));
