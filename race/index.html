@@ -961,8 +961,10 @@ function readFace(now){
   if(video.readyState<2||(head.frame++%2))return;
   let res;try{res=head.det.detectForVideo(video,now)}catch(e){return}
   const d=res&&res.detections&&res.detections[0],k=d&&d.keypoints;
-  if(!k||k.length<3){if(!head.lostT)head.lostT=now;if(now-head.lostT>600)head.ok=false;return}
-  head.lostT=0;
+  if(!k||k.length<3){if(!head.lostT)head.lostT=now;if(now-head.lostT>600){head.ok=false;head.kp=null}return}
+  head.lostT=0;head.kp=k.map(p=>({x:1-p.x,y:p.y}));
+  {const bb=d.boundingBox,vw=video.videoWidth||640,vh=video.videoHeight||480;
+   head.box=bb&&bb.width?{x:1-(bb.originX+bb.width/2)/vw,y:(bb.originY+bb.height/2)/vh,w:bb.width/vw,h:bb.height/vh}:null}
   const asp=(video.videoWidth||640)/(video.videoHeight||480),re=k[0],le=k[1],no=k[2];
   const ex=(re.x+le.x)/2,ey=(re.y+le.y)/2,ed=Math.hypot((le.x-re.x)*asp,le.y-re.y)||1e-3;
   const raw={yaw:(no.x-ex)*asp/ed,pitch:(no.y-ey)/ed,lean:ex-.5};
@@ -1045,6 +1047,37 @@ function drawNext(x,y,w,h,sm){
   }else text('Straight ahead',x+(sm?10:14),iy+4,sm?12:15,'#fff8ee','left','700');
   text((nextCp(idx)===N?'Lap':'Checkpoint')+' · '+fmtM(cpM),x+(sm?10:14),y+h-(sm?9:11),sm?11:13,'#7dffb2','left','700');
 }
+function drawFaceInto(x,y,w,h){
+  // face outline, eyes, nose and a look arrow over the camera preview, like the hand dots
+  const k=head.kp,P=i=>k[i]&&{x:x+k[i].x*w,y:y+k[i].y*h},re=P(0),le=P(1),no=P(2),mo=P(3);
+  const col=head.ok&&head.base?'#7fd3ff':'#ffc84a',ed=Math.hypot(le.x-re.x,le.y-re.y)||8;
+  let fx,fy,fw,fh;
+  if(head.box){fx=x+head.box.x*w;fy=y+head.box.y*h-head.box.h*h*.08;fw=head.box.w*w*.58;fh=head.box.h*h*.68}
+  else{fx=(re.x+le.x)/2;fy=(re.y+le.y)/2+ed*.45;fw=ed*1.25;fh=ed*1.65}
+  ctx.save();ctx.strokeStyle=col;ctx.fillStyle=col;ctx.lineWidth=2;ctx.globalAlpha=.9;
+  ctx.setLineDash([5,4]);ctx.beginPath();ctx.ellipse(fx,fy,fw,fh,Math.atan2(le.y-re.y,le.x-re.x),0,6.283);ctx.stroke();ctx.setLineDash([]);
+  for(const e of[re,le]){ctx.beginPath();ctx.ellipse(e.x,e.y,ed*.16,ed*.09,0,0,6.283);ctx.stroke()}
+  ctx.beginPath();ctx.arc(no.x,no.y,2.4,0,6.283);ctx.fill();
+  if(mo){ctx.beginPath();ctx.moveTo(mo.x-ed*.22,mo.y);ctx.quadraticCurveTo(mo.x,mo.y+ed*.1,mo.x+ed*.22,mo.y);ctx.stroke()}
+  for(const i of[4,5]){const p=P(i);if(p){ctx.beginPath();ctx.arc(p.x,p.y,1.8,0,6.283);ctx.fill()}}
+  // arrow shows where the cockpit camera is looking (mirrored like the preview)
+  const ax=-look.yaw/.85,ay=-look.pitch/.3,al=Math.hypot(ax,ay);
+  if(al>.08){const L=ed*1.4*Math.min(1,al),ux=ax/al,uy=ay/al,tx=no.x+ux*L,ty=no.y+uy*L;
+    ctx.lineWidth=2.5;ctx.beginPath();ctx.moveTo(no.x,no.y);ctx.lineTo(tx,ty);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(tx+ux*5,ty+uy*5);ctx.lineTo(tx-uy*4,ty+ux*4);ctx.lineTo(tx+uy*4,ty-ux*4);ctx.closePath();ctx.fill()}
+  if(!head.base){ctx.globalAlpha=1;ctx.font='700 10px Figtree,system-ui,sans-serif';ctx.textAlign='center';ctx.fillText('hold still',fx,fy+fh+12)}
+  ctx.restore();
+}
+function headGlyph(cx,cy,r,on){
+  // little head that turns the way you are looking
+  const yw=look.yaw/.85,pt=look.pitch/.3,c=on?'#7fd3ff':'rgba(255,255,255,.45)';
+  ctx.save();ctx.strokeStyle=c;ctx.fillStyle=c;ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.ellipse(cx,cy,r*.82,r,0,0,6.283);ctx.stroke();
+  const ox=-yw*r*.45,oy=-pt*r*.35;
+  for(const s of[-1,1]){ctx.beginPath();ctx.arc(cx+ox+s*r*.32,cy+oy-r*.1,1.3,0,6.283);ctx.fill()}
+  ctx.beginPath();ctx.moveTo(cx+ox,cy+oy);ctx.lineTo(cx+ox-yw*r*.25,cy+oy+r*.28);ctx.stroke();
+  ctx.restore();
+}
 function drawCamInto(x,y,w,h){
   if(video.readyState<2)return;
   ctx.save();rr(x,y,w,h,10);ctx.clip();ctx.translate(x+w,y);ctx.scale(-1,1);ctx.drawImage(video,0,0,w,h);ctx.restore();
@@ -1054,6 +1087,7 @@ function drawCamInto(x,y,w,h){
     const a=cam.hands[0].c,b=cam.hands[1].c,ax=x+a.x*w,ay=y+a.y*h,bx=x+b.x*w,by=y+b.y*h,r=Math.hypot(bx-ax,by-ay)/2;
     ctx.strokeStyle=cam.brake?'#ff6b6b':cam.nitro?'#7fd3ff':'#ffc84a';ctx.lineWidth=3;ctx.beginPath();ctx.arc((ax+bx)/2,(ay+by)/2,r,0,6.283);ctx.moveTo(ax,ay);ctx.lineTo(bx,by);ctx.stroke();
   }
+  if(head.on&&head.kp&&viewT>.5)drawFaceInto(x,y,w,h);
   ctx.restore();
 }
 function drawHud(now){
@@ -1079,9 +1113,9 @@ function drawHud(now){
   }
   if(viewT>.5&&state!=='title'&&state!=='over'){
     const ht=cam.on&&head.on?(head.failed?'Head look unavailable':!head.det?'Loading head look…':!head.base?'Look at the screen to calibrate':head.ok?'Head look on · R recentres':'Face not found'):'Look around: Q / E';
-    ctx.font='700 12px Figtree,system-ui,sans-serif';const lw2=ctx.measureText(ht).width+28,ly2=pad+th+(state==='race'||state==='paused'?(sm?34:40):6);
-    glass(tcx-lw2/2,ly2,lw2,24,10);ctx.beginPath();ctx.arc(tcx-lw2/2+12,ly2+12,4,0,6.283);ctx.fillStyle=cam.on&&head.on&&head.ok?'#7fd3ff':'rgba(255,255,255,.4)';ctx.fill();
-    text(ht,tcx+6,ly2+16,12,'rgba(255,248,238,.85)','center','700');
+    ctx.font='700 12px Figtree,system-ui,sans-serif';const lw2=ctx.measureText(ht).width+34,ly2=pad+th+(state==='race'||state==='paused'?(sm?34:40):6);
+    glass(tcx-lw2/2,ly2,lw2,24,10);headGlyph(tcx-lw2/2+13,ly2+12,7,cam.on&&head.on&&head.ok||look.yaw*look.yaw>.01);
+    text(ht,tcx+9,ly2+16,12,'rgba(255,248,238,.85)','center','700');
   }
   const px0=W-pw-pad,camH=cam.on?Math.round((pw-12)*.72):0,mapH=Math.round(pw*(sm?.78:.72)),nh=sm?62:80;
   const ph=6+(camH?camH+6:0)+mapH+nh+6;glass(px0,pad,pw,ph,16,.78);
