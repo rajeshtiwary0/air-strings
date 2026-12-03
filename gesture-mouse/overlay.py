@@ -28,7 +28,7 @@ CONN = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), 
 HINTS = [("move", "Move hand", "Cursor"), ("click", "Pinch thumb + index", "Click"),
          ("drag", "Pinch and hold, move", "Drag"), ("right", "Pinch thumb + middle", "Right-click"),
          ("scroll", "Two fingers up, move", "Scroll"), ("swipe", "Swipe with open palm", "Switch tab"),
-         ("pause", "Fist for 1 second", "Pause / resume")]
+         ("pause", "Fist for 1 second", "Pause")]
 STATUS = {"starting": ("Starting camera", DIM), "no hand": ("No hand in view", DIM), "move": ("Tracking", GREEN),
           "pinch": ("Pinching", GOLD), "drag": ("Dragging", GOLD), "scroll": ("Scrolling", BLUE),
           "fist": ("Fist - hold to pause", GOLD), "paused": ("Paused", RED)}
