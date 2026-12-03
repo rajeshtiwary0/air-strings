@@ -1,6 +1,6 @@
 # Gesture Mouse for Raspberry Pi
 
-Control the Raspberry Pi desktop with one hand in front of a webcam or the Pi camera. It uses the same MediaPipe hand tracking as Air Strings and Air Race, and everything runs on the Pi.
+Control the Raspberry Pi desktop with one hand in front of a camera: a Luxonis OAK (OAK-D, OAK-D Lite...), the Pi camera, or a USB webcam. It uses the same MediaPipe hand tracking as Air Strings and Air Race, and everything runs on the Pi.
 
 ## Gestures
 
@@ -43,12 +43,13 @@ Press `Ctrl+C` in the terminal (or `q` in the preview window) to stop.
 | `--box 0.22 0.18 0.78 0.68` | The part of the camera view that maps to the whole screen (left top right bottom, 0–1). Smaller box = less arm movement. |
 | `--smooth 1.0` | Lower = steadier cursor when still, but a bit laggier. |
 | `--speed 8` | Higher = snappier on fast moves. |
-| `--camera pi` / `--camera 0` | Force the Pi camera or a USB webcam. |
+| `--camera oak` / `--camera pi` / `--camera 0` | Force an OAK, the Pi camera, or a USB webcam. |
 | `--no-swipe` | Turn off the tab-switch swipe. |
 | `--dry-run` | Print gestures without moving the real cursor. |
 
 ## Troubleshooting
 
+- **OAK-D not found or disconnecting**: use a blue USB 3 port, and the OAK-D's own power supply if it has one (the Pi's USB ports may not power it on their own).
 - **"No camera detected"**: run `./run.sh --list-cameras`. For a Pi camera, check `rpicam-hello --list-cameras` (re-seat the ribbon cable with the Pi powered off if it lists nothing). For a USB webcam, check `ls /dev/v4l/by-id`.
 - **"No permission for /dev/uinput"**: log out and back in after `install.sh`; if it persists, reboot.
 - **MediaPipe won't install**: newer Raspberry Pi OS uses Python 3.13; the installer then switches to Python 3.12 automatically. That Python can't use the Pi camera library, so use a USB webcam.

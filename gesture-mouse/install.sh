@@ -28,6 +28,10 @@ if ! python -m pip install mediapipe opencv-python; then
   echo "(Note: this Python can't see the Pi camera library, so use a USB webcam.)"
 fi
 python -c "import evdev" 2>/dev/null || python -m pip install evdev
+python -m pip install depthai || echo "(depthai not installed - only needed for Luxonis OAK cameras)"
+
+echo "== Allowing OAK cameras (Luxonis) =="
+echo 'SUBSYSTEM=="usb", ATTRS{idVendor}=="03e7", MODE="0666"' | sudo tee /etc/udev/rules.d/80-movidius.rules >/dev/null
 
 echo "== Allowing the virtual mouse (uinput) =="
 echo 'KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"' | sudo tee /etc/udev/rules.d/99-gesture-mouse-uinput.rules >/dev/null

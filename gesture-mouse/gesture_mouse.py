@@ -28,7 +28,7 @@ MODEL = os.path.join(HERE, "hand_landmarker.task")
 
 def parse_args():
     p = argparse.ArgumentParser(description="Control the desktop with hand gestures.")
-    p.add_argument("--camera", default="auto", help="'auto' (Pi camera, then USB webcam), 'pi', a /dev/video path, or an index")
+    p.add_argument("--camera", default="auto", help="'auto', 'pi', 'oak', a /dev/video path, or an index")
     p.add_argument("--list-cameras", action="store_true", help="show the cameras this Pi can see, then exit")
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--height", type=int, default=480)
@@ -152,6 +152,14 @@ def find_cameras():
             found.append(("pi", n, f"Pi camera {n}: {info.get('Model', 'unknown')}"))
     except Exception as err:
         print(f"(Pi camera library not usable: {err})")
+    try:
+        import depthai as dai
+        for n, info in enumerate(dai.Device.getAllAvailableDevices()):
+            found.append(("oak", info, f"OAK camera {n}: {getattr(info, 'name', '') or 'Luxonis OAK'}"))
+    except ImportError:
+        pass
+    except Exception as err:
+        print(f"(OAK library problem: {err})")
     for path in sorted(glob.glob("/dev/v4l/by-id/*-video-index0")):
         found.append(("usb", os.path.realpath(path), f"USB webcam: {os.path.basename(path)} -> {os.path.realpath(path)}"))
     return found
@@ -160,6 +168,8 @@ def find_cameras():
 NO_CAMERA = """No camera detected.
   Pi camera: power off, re-seat the ribbon cable (contacts facing the right way, latch closed),
              boot, then check with:  rpicam-hello --list-cameras
+  OAK-D: plug it into a blue USB 3 port, then check with:
+         python -c "import depthai as dai; print(dai.Device.getAllAvailableDevices())"
   USB webcam: plug it in, then check with:  ls /dev/v4l/by-id
 Run ./run.sh --list-cameras to see what this Pi can find."""
 
@@ -172,6 +182,30 @@ def open_pi(n, w, h):
     time.sleep(0.5)
     # picamera2's "RGB888" arrives in BGR order, so flip the channels
     return lambda: cam.capture_array()[:, :, ::-1].copy(), cam.stop
+
+
+def open_oak(info, w, h):
+    """Colour camera of a Luxonis OAK (OAK-D, OAK-D Lite...). Supports DepthAI v3 and v2."""
+    import depthai as dai
+    if int(dai.__version__.split(".")[0]) >= 3:
+        pipeline = dai.Pipeline(dai.Device(info)) if info is not None else dai.Pipeline()
+        cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
+        q = cam.requestOutput((w, h), type=dai.ImgFrame.Type.BGR888p, fps=30).createOutputQueue(maxSize=2, blocking=False)
+        pipeline.start()
+        return (lambda: q.get().getCvFrame()[:, :, ::-1].copy()), pipeline.stop
+    pipeline = dai.Pipeline()
+    cam = pipeline.create(dai.node.ColorCamera)
+    cam.setBoardSocket(dai.CameraBoardSocket.CAM_A)
+    cam.setPreviewSize(w, h)
+    cam.setInterleaved(False)
+    cam.setColorOrder(dai.ColorCameraProperties.ColorOrder.RGB)
+    cam.setFps(30)
+    xout = pipeline.create(dai.node.XLinkOut)
+    xout.setStreamName("rgb")
+    cam.preview.link(xout.input)
+    dev = dai.Device(pipeline, info) if info is not None else dai.Device(pipeline)
+    q = dev.getOutputQueue("rgb", maxSize=2, blocking=False)
+    return (lambda: q.get().getCvFrame()[:, :, ::-1].copy()), dev.close
 
 
 def open_usb(dev, w, h):
@@ -197,7 +231,7 @@ def open_camera(choice, w, h):
             sys.exit(NO_CAMERA)
         for kind, ref, label in cams:
             try:
-                r = open_pi(ref, w, h) if kind == "pi" else open_usb(ref, w, h)
+                r = open_pi(ref, w, h) if kind == "pi" else open_oak(ref, w, h) if kind == "oak" else open_usb(ref, w, h)
                 print(f"Camera: {label}")
                 return r
             except Exception as err:
@@ -206,6 +240,8 @@ def open_camera(choice, w, h):
     try:
         if choice == "pi":
             r = open_pi(0, w, h)
+        elif choice == "oak":
+            r = open_oak(None, w, h)
         else:
             r = open_usb(int(choice) if choice.isdigit() else choice, w, h)
     except Exception as err:
