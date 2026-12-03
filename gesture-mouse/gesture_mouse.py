@@ -12,7 +12,13 @@ Gesture Mouse: control the Raspberry Pi desktop with one hand in front of a came
 Works on Wayland and X11: the cursor is moved through a virtual input device (/dev/uinput).
 Run ./install.sh once, log out and back in, then ./run.sh  (add --preview to see the camera).
 """
-import argparse, math, os, shutil, subprocess, sys, time, urllib.request
+import argparse, glob, math, os, shutil, subprocess, sys, time, urllib.request
+
+# keep the terminal readable: silence MediaPipe/TensorFlow/OpenCV start-up chatter
+os.environ.setdefault("GLOG_minloglevel", "2")
+os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
+os.environ.setdefault("OPENCV_LOG_LEVEL", "ERROR")
+os.environ.setdefault("LIBCAMERA_LOG_LEVELS", "*:ERROR")
 
 MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
              "hand_landmarker/float16/1/hand_landmarker.task")
@@ -22,7 +28,8 @@ MODEL = os.path.join(HERE, "hand_landmarker.task")
 
 def parse_args():
     p = argparse.ArgumentParser(description="Control the desktop with hand gestures.")
-    p.add_argument("--camera", default="auto", help="'auto' (Pi camera, then USB), 'pi', or a USB index like 0")
+    p.add_argument("--camera", default="auto", help="'auto' (Pi camera, then USB webcam), 'pi', a /dev/video path, or an index")
+    p.add_argument("--list-cameras", action="store_true", help="show the cameras this Pi can see, then exit")
     p.add_argument("--width", type=int, default=640)
     p.add_argument("--height", type=int, default=480)
     p.add_argument("--box", type=float, nargs=4, default=[0.22, 0.18, 0.78, 0.68], metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
@@ -136,34 +143,75 @@ class VirtualInput:
             self.mouse.close(); self.kbd.close()
 
 
-def open_camera(choice, w, h):
-    """Returns a function giving RGB frames. Tries the Pi camera (picamera2) first, then a USB webcam."""
-    if choice in ("auto", "pi"):
-        try:
-            from picamera2 import Picamera2
-            cam = Picamera2()
-            cam.configure(cam.create_video_configuration(main={"size": (w, h), "format": "RGB888"}))
-            cam.start()
-            time.sleep(0.5)
-            print("Camera: Raspberry Pi camera")
-            # picamera2's "RGB888" arrives in BGR order, so flip the channels
-            return lambda: cam.capture_array()[:, :, ::-1].copy(), cam.stop
-        except Exception as err:
-            if choice == "pi":
-                sys.exit(f"Could not open the Pi camera: {err}")
+def find_cameras():
+    """Pi cameras (through libcamera) and USB webcams (by stable id), in that order."""
+    found = []
+    try:
+        from picamera2 import Picamera2
+        for n, info in enumerate(Picamera2.global_camera_info()):
+            found.append(("pi", n, f"Pi camera {n}: {info.get('Model', 'unknown')}"))
+    except Exception as err:
+        print(f"(Pi camera library not usable: {err})")
+    for path in sorted(glob.glob("/dev/v4l/by-id/*-video-index0")):
+        found.append(("usb", os.path.realpath(path), f"USB webcam: {os.path.basename(path)} -> {os.path.realpath(path)}"))
+    return found
+
+
+NO_CAMERA = """No camera detected.
+  Pi camera: power off, re-seat the ribbon cable (contacts facing the right way, latch closed),
+             boot, then check with:  rpicam-hello --list-cameras
+  USB webcam: plug it in, then check with:  ls /dev/v4l/by-id
+Run ./run.sh --list-cameras to see what this Pi can find."""
+
+
+def open_pi(n, w, h):
+    from picamera2 import Picamera2
+    cam = Picamera2(n)
+    cam.configure(cam.create_video_configuration(main={"size": (w, h), "format": "RGB888"}))
+    cam.start()
+    time.sleep(0.5)
+    # picamera2's "RGB888" arrives in BGR order, so flip the channels
+    return lambda: cam.capture_array()[:, :, ::-1].copy(), cam.stop
+
+
+def open_usb(dev, w, h):
     import cv2
-    idx = 0 if choice in ("auto", "pi") else int(choice)
-    cap = cv2.VideoCapture(idx)
+    cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
-    if not cap.isOpened():
-        sys.exit("No camera found. Plug in a USB webcam, or connect the Pi camera and use --camera pi.")
-    print(f"Camera: USB webcam {idx}")
+    if not cap.isOpened() or not cap.read()[0]:
+        raise RuntimeError(f"could not read frames from {dev}")
 
     def read():
         ok, frame = cap.read()
         return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if ok else None
     return read, cap.release
+
+
+def open_camera(choice, w, h):
+    """Returns (read_rgb_frame, release)."""
+    if choice == "auto":
+        cams = find_cameras()
+        if not cams:
+            sys.exit(NO_CAMERA)
+        for kind, ref, label in cams:
+            try:
+                r = open_pi(ref, w, h) if kind == "pi" else open_usb(ref, w, h)
+                print(f"Camera: {label}")
+                return r
+            except Exception as err:
+                print(f"(Skipping {label}: {err})")
+        sys.exit("Found a camera but couldn't read from it. Close other apps using it and try again.")
+    try:
+        if choice == "pi":
+            r = open_pi(0, w, h)
+        else:
+            r = open_usb(int(choice) if choice.isdigit() else choice, w, h)
+    except Exception as err:
+        sys.exit(f"Could not open camera '{choice}': {err}\n\n{NO_CAMERA}")
+    print(f"Camera: {choice}")
+    return r
 
 
 def notify(msg):
@@ -174,6 +222,10 @@ def notify(msg):
 
 def main():
     a = parse_args()
+    if a.list_cameras:
+        cams = find_cameras()
+        print("\n".join(c[2] for c in cams) if cams else NO_CAMERA)
+        return
     try:
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision

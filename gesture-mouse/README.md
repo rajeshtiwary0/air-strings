@@ -49,6 +49,7 @@ Press `Ctrl+C` in the terminal (or `q` in the preview window) to stop.
 
 ## Troubleshooting
 
+- **"No camera detected"**: run `./run.sh --list-cameras`. For a Pi camera, check `rpicam-hello --list-cameras` (re-seat the ribbon cable with the Pi powered off if it lists nothing). For a USB webcam, check `ls /dev/v4l/by-id`.
 - **"No permission for /dev/uinput"**: log out and back in after `install.sh`; if it persists, reboot.
 - **MediaPipe won't install**: newer Raspberry Pi OS uses Python 3.13; the installer then switches to Python 3.12 automatically. That Python can't use the Pi camera library, so use a USB webcam.
 - **Cursor drifts or shakes**: lower `--smooth`, add light in front of you, keep your hand 40–70 cm from the camera.
