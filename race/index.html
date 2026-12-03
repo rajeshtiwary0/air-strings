@@ -132,6 +132,8 @@ a{color:var(--gold)}
       <div class="opt"><span>Time</span><div class="seg" id="timeSeg"><button data-v="day">Day</button><button data-v="night">Night</button></div></div>
       <div class="opt"><span>View</span><div class="seg" id="viewSeg"><button data-v="tpp">Chase</button><button data-v="fpp">Cockpit</button></div></div>
       <div class="opt"><span>Head look</span><div class="seg" id="headSeg"><button data-v="on">On</button><button data-v="off">Off</button></div></div>
+      <div class="opt"><span>Speed</span><div class="seg" id="speedSeg"><button data-v="chill">Chill</button><button data-v="normal">Normal</button><button data-v="fast">Fast</button></div></div>
+      <div class="opt"><span>Nitro push</span><div class="seg" id="nitroSeg"><button data-v="normal">Normal</button><button data-v="hard">Harder push</button><button data-v="off">Off (Space key only)</button></div></div>
       <div class="opt"><span>Steering</span><div class="seg" id="gripSeg"><button data-v="two">Two hands</button><button data-v="one">One hand</button></div></div>
       <div class="opt"><span>Workout</span><div class="seg" id="wkSeg"><button data-v="off">Off</button><button data-v="light">Light</button><button data-v="medium">Medium</button><button data-v="strong">Strong</button></div></div>
       <div class="opt" id="focusRow"><span>Moves</span><div class="seg" id="focusSeg"><button data-v="arms">Arms</button><button data-v="core">Core / belly</button><button data-v="both">Both</button></div></div>
@@ -290,7 +292,7 @@ let msg=null,shakeT=0,countT=0,skyOff=0,hillOff=0,best=0,parts=[],stats=null;
 let raceT=0,lapStartT=0,lapStartZ=0,rec=[],lastRec=-1,bestLap=null,ghost=null,lastLapT=0;
 const keys=new Set(),touch={left:false,right:false,brake:false,nitro:false};
 const cam={on:false,n:0,steer:0,brake:false,nitro:false,hands:[],brakeN:0,base:0,open2:0,seen2:0,lost:0,tilt0:null};
-let grip=store.get('airRaceGrip','two'),wkLevel=store.get('airRaceWorkout','off');
+let speedMode=store.get('airRaceSpeed','normal'),nitroGest=store.get('airRaceNitro','normal'),grip=store.get('airRaceGrip','two'),wkLevel=store.get('airRaceWorkout','off');
 // ---------- workout: moves you do with your arms while the car drives itself ----------
 const EX={
   press:{name:'Chest press',tip:'Push both hands straight at the camera, then pull them back to your chest',mus:'Chest · shoulders · triceps'},
@@ -573,10 +575,10 @@ function update(dt){
   const gas=auto?speed<MAXS*(clearAhead<10?.3:.6):!braking&&(!cam.on||cam.n>0||keys.size>0);
   const wantN=!auto&&(keys.has(' ')||touch.nitro||(cam.on&&cam.nitro));
   boostOn=wantN&&nitro>0&&!braking;if(boostOn)nitro=Math.max(0,nitro-dt*.33);
-  const PH=MODELS[car.model].phys,maxS=MAXS*PH.max*(boostOn?1.35:1);
+  const SPK={chill:[.72,.7],normal:[1,1],fast:[1.08,1.15]}[speedMode]||[1,1],PH=MODELS[car.model].phys,maxS=MAXS*PH.max*SPK[0]*(boostOn?(speedMode==='chill'?1.2:1.35):1);
   pos=inc(pos,dt*speed,trackLen);
   px+=dx*steer*1.1;px-=dx*spct*pSeg.curve*CENT/PH.grip;if(PH.wobble)px+=Math.sin(raceT*6.5)*.004*spct;
-  if(braking)speed+=BRK*dt;else if(gas)speed+=ACC*PH.acc*(boostOn?1.7:1)*dt;else speed+=DEC*dt;
+  if(braking)speed+=BRK*dt;else if(gas)speed+=ACC*PH.acc*SPK[1]*(boostOn?1.7:1)*dt;else speed+=DEC*dt;
   const off=Math.abs(px)>1;
   if(off&&speed>OFF_LIM*PH.off)speed+=OFF_DEC/PH.off*dt;
   if(trackKey==='coast'&&px<-2.25){speed=MAXS/7;px=-1.9;crash('Splash!');const g=carGeom();emit(g.x-g.pw*.5,g.y-20,30,'#bfe9ff',300,.7,4,80)}
@@ -1191,6 +1193,10 @@ function drawWheel(g,now){
   ctx.restore();
   const lab=wkAuto()?'AUTOPILOT':noHands?(grip==='one'?'Show your hand':'Show both hands'):one?'Use both hands':braking&&state==='race'?'BRAKE':boostOn?'NITRO':'';
   if(lab){ctx.globalAlpha=.85;shadowText(lab,cx,cy-r-12,13,'#fff8ee','center','700');ctx.globalAlpha=1}
+  // push meter: fills as your hands move toward the camera, so you can see nitro coming (or avoid it)
+  if(cam.on&&nitroGest!=='off'&&cam.n&&!wkAuto()&&(cam.push>.12||boostOn)){const p=boostOn?1:cam.push;ctx.save();ctx.globalAlpha=.75;ctx.lineCap='round';ctx.lineWidth=5;
+    ctx.strokeStyle='rgba(255,255,255,.18)';ctx.beginPath();ctx.arc(cx,cy,r*1.5,Math.PI*.8,Math.PI*.2,true);ctx.stroke();
+    ctx.strokeStyle=boostOn?'#7fd3ff':'#9fe0ff';ctx.beginPath();ctx.arc(cx,cy,r*1.5,Math.PI*.8,Math.PI*.8-Math.PI*.6*p,true);ctx.stroke();ctx.restore()}
 }
 function drawGauge(cx,cy,r){
   ctx.save();ctx.beginPath();ctx.arc(cx,cy,r+12,0,6.283);ctx.fillStyle='rgba(12,16,26,.55)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.14)';ctx.stroke();
@@ -1444,15 +1450,20 @@ function readHands(now){
     cam.brake=cam.brakeN>=3&&!auto;
     const tu=one?G.thumbUp:hands[0].thumbUp&&hands[1].thumbUp;
     if(tu&&!auto){if(!cam.tu)cam.tu=now;if(now-cam.tu>800&&!cam.tuDone){cam.tuDone=true;setView(view==='fpp'?'tpp':'fpp')}}else{cam.tu=0;cam.tuDone=false}
-    const avg=one?G.size:(hands[0].size+hands[1].size)/2;if(!cam.base)cam.base=avg;
-    if(auto)cam.nitro=false;
-    else if(cam.nitro){if(avg<cam.base*1.14)cam.nitro=false}else{if(avg>cam.base*1.3)cam.nitro=true;else cam.base+=(avg-cam.base)*.015}
+    // nitro: a clear push toward the camera, held for a moment; your resting distance is re-learned all the time
+    const avg=one?G.size:(hands[0].size+hands[1].size)/2;
+    cam.sz=cam.sz?cam.sz+(avg-cam.sz)*.35:avg;const sz=cam.sz;
+    if(!cam.base||state==='wait'||state==='count')cam.base=cam.base?cam.base+(sz-cam.base)*.1:sz;
+    const r=sz/cam.base,push=nitroGest==='off'?99:nitroGest==='hard'?1.6:1.45;cam.push=clamp((r-1)/(push-1),0,1);
+    if(auto||nitroGest==='off'||state!=='race'){cam.nitro=false;cam.nT=0}
+    else if(cam.nitro){if(r<1.2||now-cam.nOn>3000){cam.nitro=false;cam.nT=0;if(r>=1.2)cam.base=sz}}  // let go, or re-learn after 3 s so it can't get stuck
+    else{if(r>push){if(!cam.nT)cam.nT=now;if(now-cam.nT>220){cam.nitro=true;cam.nOn=now}}else{cam.nT=0;if(r<1.25)cam.base+=(sz-cam.base)*.02}}
     if(!cam.seen2)cam.seen2=now;
     if(state==='wait'&&now-cam.seen2>500)startCountdown();
     if(state==='paused'&&cam.pausedByHands&&now-cam.seen2>600){cam.pausedByHands=false;$('paused').classList.add('hidden');startCountdown()}
     if(state==='over'){if(cam.brake||(one&&G.open)){if(!cam.open2)cam.open2=now;if(now-cam.open2>2000){cam.open2=0;again()}}else cam.open2=0}
   }else{
-    cam.seen2=0;cam.brakeN=0;cam.brake=false;cam.nitro=false;cam.open2=0;
+    cam.seen2=0;cam.brakeN=0;cam.brake=false;cam.nitro=false;cam.open2=0;cam.nT=0;cam.sz=0;if(!hands.length)cam.base=0;
     cam.steer=hands.length===1?clamp((hands[0].c.x-.5)*2.6,-1,1):0;
     // during a workout set or rest the car drives itself, so dropping your arms is fine
     if(hands.length===0&&state==='race'&&!auto){if(!cam.lost)cam.lost=now;if(now-cam.lost>1500){cam.pausedByHands=true;pause(one?'Paused because your hand left the camera. Raise it to carry on.':'Paused because your hands left the camera. Raise both hands to carry on.')}}
@@ -1523,12 +1534,14 @@ function loop(t){
 function setStatus(t,err){$('status').textContent=t;$('status').classList.toggle('err',!!err)}
 function syncOpts(){
   for(const b of $('viewSeg').children)b.setAttribute('aria-pressed',b.dataset.v===view);
+  for(const b of $('speedSeg').children)b.setAttribute('aria-pressed',b.dataset.v===speedMode);
+  for(const b of $('nitroSeg').children)b.setAttribute('aria-pressed',b.dataset.v===nitroGest);
   for(const b of $('gripSeg').children)b.setAttribute('aria-pressed',b.dataset.v===grip);
   for(const b of $('wkSeg').children)b.setAttribute('aria-pressed',b.dataset.v===wkLevel);
   const one=grip==='one';
   $('stepSteer').innerHTML=one?'<strong>Steer:</strong> raise one hand, loosely closed, and tilt it left or right like a joystick. You can rest your elbow on the desk.':'<strong>Steer:</strong> hold both hands up as if gripping a wheel, and tilt it.';
   $('stepBrake').innerHTML=one?'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open your hand. Drop it to <strong>pause</strong>.':'<strong>Gas</strong> is automatic. <strong>Brake:</strong> open both hands. Drop your hands to <strong>pause</strong>.';
-  $('stepNitro').innerHTML=one?'<strong>Nitro:</strong> push your hand toward the camera.':'<strong>Nitro:</strong> push both hands toward the camera.';
+  $('stepNitro').innerHTML=nitroGest==='off'?'<strong>Nitro:</strong> press Space (the push gesture is off).':one?'<strong>Nitro:</strong> push your hand toward the camera.':'<strong>Nitro:</strong> push both hands toward the camera.';
   const L=WK_LV[wkLevel],ww=wkWeek();
   for(const b of $('focusSeg').children)b.setAttribute('aria-pressed',b.dataset.v===wkFocus);
   $('focusRow').classList.toggle('hidden',!L);
@@ -1546,6 +1559,8 @@ function syncOpts(){
 }
 $('trackSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;trackKey=v;store.set('airRaceTrack',v);resetRace();syncOpts()});
 $('timeSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;night=v==='night';store.set('airRaceNight',night);updatePal();syncOpts()});
+$('speedSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;speedMode=v;store.set('airRaceSpeed',v);syncOpts()});
+$('nitroSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;nitroGest=v;store.set('airRaceNitro',v);syncOpts()});
 $('gripSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;grip=v;store.set('airRaceGrip',v);cam.tilt0=null;syncOpts()});
 $('wkSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;wkLevel=v;store.set('airRaceWorkout',v);syncOpts()});
 $('focusSeg').addEventListener('click',e=>{const v=e.target.closest('button')?.dataset.v;if(!v)return;wkFocus=v;store.set('airRaceWkFocus',v);wk.idx=0;syncOpts()});
