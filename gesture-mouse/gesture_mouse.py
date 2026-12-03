@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""
+Gesture Mouse: control the Raspberry Pi desktop with one hand in front of a camera.
+
+  Move your hand          -> move the cursor (it follows your knuckles, so pinching doesn't nudge it)
+  Pinch thumb + index     -> left click   (hold the pinch ~0.4 s to drag, release to drop)
+  Pinch thumb + middle    -> right click
+  Index + middle up, move hand up/down -> scroll
+  Fast swipe, open palm   -> next / previous browser tab
+  Fist held 1 second      -> pause / resume (so your hand is free again)
+
+Works on Wayland and X11: the cursor is moved through a virtual input device (/dev/uinput).
+Run ./install.sh once, log out and back in, then ./run.sh  (add --preview to see the camera).
+"""
+import argparse, math, os, shutil, subprocess, sys, time, urllib.request
+
+MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
+             "hand_landmarker/float16/1/hand_landmarker.task")
+HERE = os.path.dirname(os.path.abspath(__file__))
+MODEL = os.path.join(HERE, "hand_landmarker.task")
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description="Control the desktop with hand gestures.")
+    p.add_argument("--camera", default="auto", help="'auto' (Pi camera, then USB), 'pi', or a USB index like 0")
+    p.add_argument("--width", type=int, default=640)
+    p.add_argument("--height", type=int, default=480)
+    p.add_argument("--box", type=float, nargs=4, default=[0.22, 0.18, 0.78, 0.68], metavar=("LEFT", "TOP", "RIGHT", "BOTTOM"),
+                   help="part of the camera view that maps to the whole screen (0-1). Smaller box = less arm movement")
+    p.add_argument("--smooth", type=float, default=1.0, help="steadiness when still (lower = steadier, laggier)")
+    p.add_argument("--speed", type=float, default=8.0, help="responsiveness when moving fast (higher = snappier)")
+    p.add_argument("--no-swipe", action="store_true", help="turn off the tab-switch swipe")
+    p.add_argument("--preview", action="store_true", help="show the camera with the tracked hand (uses more CPU)")
+    p.add_argument("--dry-run", action="store_true", help="track and print gestures without moving the real cursor")
+    return p.parse_args()
+
+
+class OneEuro:
+    """One Euro filter: very steady when the hand is still, low lag when it moves fast."""
+    def __init__(self, mincutoff=1.0, beta=8.0, dcutoff=1.0):
+        self.mincutoff, self.beta, self.dcutoff = mincutoff, beta, dcutoff
+        self.reset()
+
+    def reset(self):
+        self.t = self.x = None
+        self.dx = 0.0
+
+    @staticmethod
+    def _alpha(dt, cutoff):
+        tau = 1.0 / (2 * math.pi * cutoff)
+        return 1.0 / (1.0 + tau / dt)
+
+    def __call__(self, x, t):
+        if self.t is None:
+            self.t, self.x = t, x
+            return x
+        dt = max(t - self.t, 1e-3)
+        self.t = t
+        ad = self._alpha(dt, self.dcutoff)
+        self.dx = ad * ((x - self.x) / dt) + (1 - ad) * self.dx
+        a = self._alpha(dt, self.mincutoff + self.beta * abs(self.dx))
+        self.x = a * x + (1 - a) * self.x
+        return self.x
+
+
+class VirtualInput:
+    """A virtual absolute mouse plus a tiny keyboard, created through /dev/uinput."""
+    RANGE = 32767
+
+    def __init__(self, dry=False):
+        self.dry = dry
+        if dry:
+            return
+        try:
+            from evdev import UInput, AbsInfo, ecodes as e
+        except ImportError:
+            sys.exit("python-evdev is missing. Run ./install.sh first.")
+        self.e = e
+        mouse_caps = {
+            e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE],
+            e.EV_ABS: [(e.ABS_X, AbsInfo(0, 0, self.RANGE, 0, 0, 0)), (e.ABS_Y, AbsInfo(0, 0, self.RANGE, 0, 0, 0))],
+            e.EV_REL: [e.REL_WHEEL],
+        }
+        try:
+            self.mouse = UInput(mouse_caps, name="gesture-mouse-pointer", version=0x3)
+            self.kbd = UInput({e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_TAB]}, name="gesture-mouse-keys", version=0x3)
+        except PermissionError:
+            sys.exit("No permission for /dev/uinput. Run ./install.sh, then log out and back in (or reboot).")
+        except OSError as err:
+            sys.exit(f"Could not create the virtual mouse ({err}). Try: sudo modprobe uinput")
+        time.sleep(0.3)  # give the desktop a moment to pick up the new devices
+
+    def move(self, x, y):
+        if self.dry:
+            return
+        e = self.e
+        self.mouse.write(e.EV_ABS, e.ABS_X, int(min(max(x, 0), 1) * self.RANGE))
+        self.mouse.write(e.EV_ABS, e.ABS_Y, int(min(max(y, 0), 1) * self.RANGE))
+        self.mouse.syn()
+
+    def button(self, which, down):
+        if self.dry:
+            print(f"  [{which} {'down' if down else 'up'}]")
+            return
+        code = {"left": self.e.BTN_LEFT, "right": self.e.BTN_RIGHT}[which]
+        self.mouse.write(self.e.EV_KEY, code, 1 if down else 0)
+        self.mouse.syn()
+
+    def click(self, which):
+        self.button(which, True)
+        time.sleep(0.02)
+        self.button(which, False)
+
+    def wheel(self, steps):
+        if self.dry:
+            print(f"  [scroll {steps:+d}]")
+            return
+        self.mouse.write(self.e.EV_REL, self.e.REL_WHEEL, steps)
+        self.mouse.syn()
+
+    def next_tab(self, forward):
+        if self.dry:
+            print(f"  [{'next' if forward else 'previous'} tab]")
+            return
+        e, k = self.e, self.kbd
+        keys = [e.KEY_LEFTCTRL] + ([] if forward else [e.KEY_LEFTSHIFT]) + [e.KEY_TAB]
+        for c in keys:
+            k.write(e.EV_KEY, c, 1); k.syn()
+        for c in reversed(keys):
+            k.write(e.EV_KEY, c, 0); k.syn()
+
+    def close(self):
+        if not self.dry:
+            for which in ("left", "right"):
+                self.button(which, False)
+            self.mouse.close(); self.kbd.close()
+
+
+def open_camera(choice, w, h):
+    """Returns a function giving RGB frames. Tries the Pi camera (picamera2) first, then a USB webcam."""
+    if choice in ("auto", "pi"):
+        try:
+            from picamera2 import Picamera2
+            cam = Picamera2()
+            cam.configure(cam.create_video_configuration(main={"size": (w, h), "format": "RGB888"}))
+            cam.start()
+            time.sleep(0.5)
+            print("Camera: Raspberry Pi camera")
+            # picamera2's "RGB888" arrives in BGR order, so flip the channels
+            return lambda: cam.capture_array()[:, :, ::-1].copy(), cam.stop
+        except Exception as err:
+            if choice == "pi":
+                sys.exit(f"Could not open the Pi camera: {err}")
+    import cv2
+    idx = 0 if choice in ("auto", "pi") else int(choice)
+    cap = cv2.VideoCapture(idx)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
+    if not cap.isOpened():
+        sys.exit("No camera found. Plug in a USB webcam, or connect the Pi camera and use --camera pi.")
+    print(f"Camera: USB webcam {idx}")
+
+    def read():
+        ok, frame = cap.read()
+        return cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if ok else None
+    return read, cap.release
+
+
+def notify(msg):
+    print(f"\n>> {msg}")
+    if shutil.which("notify-send"):
+        subprocess.Popen(["notify-send", "-t", "1500", "Gesture Mouse", msg], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main():
+    a = parse_args()
+    try:
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+    except ImportError:
+        sys.exit("MediaPipe is missing. Run ./install.sh first (and use ./run.sh to start).")
+    if not os.path.exists(MODEL):
+        print("Downloading the hand model (about 8 MB, first run only)...")
+        urllib.request.urlretrieve(MODEL_URL, MODEL)
+
+    landmarker = vision.HandLandmarker.create_from_options(vision.HandLandmarkerOptions(
+        base_options=BaseOptions(model_asset_path=MODEL), running_mode=vision.RunningMode.VIDEO,
+        num_hands=1, min_hand_detection_confidence=0.5, min_hand_presence_confidence=0.5, min_tracking_confidence=0.5))
+    read, release = open_camera(a.camera, a.width, a.height)
+    out = VirtualInput(dry=a.dry_run)
+    cv2 = None
+    if a.preview:
+        import cv2
+
+    fx, fy = OneEuro(a.smooth, a.speed), OneEuro(a.smooth, a.speed)
+    L, T, R, B = a.box
+    pinch = rpinch = was_pinch = was_rpinch = dragging = paused = False
+    pinch_t = freeze_until = last_right = last_swipe = 0.0
+    fist_t, fist_done, scroll_y, swipe_hist = 0.0, False, None, []
+    last_ts, frames, fps_t, status = 0, 0, time.monotonic(), "starting"
+    dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
+
+    print("Gesture Mouse running. Fist for 1 second pauses/resumes. Ctrl+C to quit.")
+    try:
+        while True:
+            rgb = read()
+            if rgb is None:
+                continue
+            now = time.monotonic()
+            ts = max(last_ts + 1, int(now * 1000)); last_ts = ts
+            res = landmarker.detect_for_video(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb), ts)
+            h, w = rgb.shape[:2]
+            frames += 1
+
+            if not res.hand_landmarks:
+                if dragging:
+                    out.button("left", False); dragging = False
+                pinch = rpinch = was_pinch = was_rpinch = False
+                scroll_y, swipe_hist, fist_t = None, [], 0.0
+                fx.reset(); fy.reset()
+                status = "paused" if paused else "no hand"
+            else:
+                lm = res.hand_landmarks[0]
+                P = [(p.x * w / h, p.y) for p in lm]          # aspect-corrected, for distances
+                Nm = [(1 - p.x, p.y) for p in lm]              # mirrored, for screen position
+                size = dist(P[0], P[9]) or 1e-6
+                ext = [dist(P[t], P[0]) / (dist(P[m], P[0]) or 1e-6) for t, m in ((8, 5), (12, 9), (16, 13), (20, 17))]
+                up = [r > 1.5 for r in ext]
+                curled = [r < 1.25 for r in ext]
+                fist = all(curled) and dist(P[4], P[5]) / size < 0.6
+                pi_d, pm_d = dist(P[4], P[8]) / size, dist(P[4], P[12]) / size
+                pinch = (not fist) and ext[0] > 1.05 and pi_d < (0.45 if pinch else 0.3)
+                rpinch = (not fist) and (not pinch) and ext[1] > 1.05 and pm_d < (0.45 if rpinch else 0.3)
+                scroll_pose = up[0] and up[1] and curled[2] and curled[3] and pi_d > 0.45
+                open_palm = all(up)
+
+                # fist held for a second toggles pause
+                if fist:
+                    fist_t = fist_t or now
+                    if now - fist_t > 1.0 and not fist_done:
+                        paused, fist_done = not paused, True
+                        if dragging:
+                            out.button("left", False); dragging = False
+                        notify("Paused - make a fist again to resume" if paused else "Resumed")
+                else:
+                    fist_t, fist_done = 0.0, False
+
+                if paused or fist:
+                    status = "paused" if paused else "fist"
+                else:
+                    ax = sum(Nm[i][0] for i in (0, 5, 9, 13)) / 4
+                    ay = sum(Nm[i][1] for i in (0, 5, 9, 13)) / 4
+                    sx = min(max((ax - L) / (R - L), 0), 1)
+                    sy = min(max((ay - T) / (B - T), 0), 1)
+                    px, py = fx(sx, now), fy(sy, now)
+
+                    if scroll_pose:
+                        status = "scroll"
+                        if scroll_y is None:
+                            scroll_y = sy
+                        steps = int((scroll_y - sy) / 0.035)
+                        if steps:
+                            out.wheel(steps); scroll_y -= steps * 0.035
+                    else:
+                        scroll_y = None
+                        status = "drag" if dragging else "pinch" if pinch else "move"
+                        if pinch and not was_pinch:
+                            pinch_t, freeze_until = now, now + 0.15
+                        if pinch and not dragging and now - pinch_t > 0.38:
+                            out.button("left", True); dragging = True
+                        if not pinch and was_pinch:
+                            if dragging:
+                                out.button("left", False); dragging = False
+                            else:
+                                out.click("left")
+                            freeze_until = now + 0.12
+                        if rpinch and not was_rpinch and now - last_right > 0.5:
+                            out.click("right"); last_right, freeze_until = now, now + 0.2
+                        if not a.no_swipe and open_palm:
+                            swipe_hist = [s for s in swipe_hist if now - s[0] < 0.3] + [(now, Nm[0][0])]
+                            dx = swipe_hist[-1][1] - swipe_hist[0][1]
+                            if abs(dx) > 0.22 and now - last_swipe > 0.8:
+                                out.next_tab(dx > 0); last_swipe, swipe_hist = now, []
+                                status = "swipe"
+                        else:
+                            swipe_hist = []
+                        if now >= freeze_until:
+                            out.move(px, py)
+                was_pinch, was_rpinch = pinch, rpinch
+
+            if now - fps_t >= 2:
+                print(f"\r{frames / (now - fps_t):4.1f} fps | {status:8s}", end="", flush=True)
+                frames, fps_t = 0, now
+
+            if cv2 is not None:
+                bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+                bgr = cv2.flip(bgr, 1)
+                cv2.rectangle(bgr, (int(L * w), int(T * h)), (int(R * w), int(B * h)), (74, 200, 255), 2)
+                if res.hand_landmarks:
+                    for p in res.hand_landmarks[0]:
+                        cv2.circle(bgr, (int((1 - p.x) * w), int(p.y * h)), 3, (120, 255, 125), -1)
+                cv2.putText(bgr, status, (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (255, 255, 255), 2)
+                cv2.imshow("Gesture Mouse (q to quit)", bgr)
+                if cv2.waitKey(1) & 0xFF == ord("q"):
+                    break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        print("\nStopping.")
+        out.close()
+        release()
+        landmarker.close()
+
+
+if __name__ == "__main__":
+    main()
