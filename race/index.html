@@ -62,6 +62,7 @@ a{color:var(--gold)}
 .stats b{display:block;font:800 19px/1.2 Unbounded,system-ui,sans-serif;white-space:nowrap}
 .stats span{font-size:13px;color:var(--dim)}
 .corner{position:fixed;left:12px;width:44px;height:44px;min-height:0;padding:0;border-radius:12px;background:rgba(12,16,26,.55);display:grid;place-items:center}
+#gymBar{position:fixed;left:12px;top:12px;display:flex;gap:8px;z-index:2}#gymBar button{min-height:40px;padding:0 14px;font-size:14px;background:rgba(12,16,26,.6)}
 #pauseBtn{top:12px}#muteBtn{top:62px}#viewBtn{top:112px}
 .corner svg{width:20px;height:20px}
 #touch{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;padding:0 14px 16px;pointer-events:none}
@@ -139,11 +140,14 @@ a{color:var(--gold)}
     <div class="go">
       <button id="startCam" class="primary">Start with camera</button>
       <button id="startTouch">Play with keys or touch</button>
+      <button id="startGym">Just work out</button>
     </div>
     <p id="status" role="status"></p>
     <p class="small"><span id="bestInfo"></span> Keys: ← → steer, ↓ brake, Space nitro, P pause, M music. <a href="../">← Air Strings</a></p>
   </div>
 </div>
+
+<div id="gymBar" class="hidden"><button id="gymSkip">Skip set</button><button id="gymEnd">End workout</button></div>
 
 <div id="paused" class="overlay hidden">
   <div class="card">
@@ -155,8 +159,8 @@ a{color:var(--gold)}
 
 <div id="over" class="overlay hidden">
   <div class="card">
-    <h2>Time's up</h2>
-    <p class="lead" style="margin:0">Score</p>
+    <h2 id="overTitle">Time's up</h2>
+    <p class="lead" style="margin:0" id="overLabel">Score</p>
     <div class="big" id="finalScore">0</div>
     <p class="lead" id="finalBest" style="margin:0"></p>
     <div class="stats" id="stats"></div>
@@ -302,24 +306,27 @@ function exOrder(){return FOCUS[wkFocus].filter(k=>!(EX[k].pose&&pose.failed))}
 function nextEx(){const o=exOrder();return o[wk.idx%o.length]}
 const WK_LV={light:{reps:6,gap:45,rest:12},medium:{reps:10,gap:35,rest:10},strong:{reps:14,gap:25,rest:8}};
 const wk={phase:'drive',t:0,ex:'press',idx:0,reps:0,target:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0,lastY:0};
-function wkOn(){return wkLevel!=='off'&&mode==='camera'}
-function wkAuto(){return wkOn()&&state==='race'&&wk.phase!=='drive'}
+const gym={on:false,t:0,total:6,sets:0};
+function lvKey(){return gym.on&&wkLevel==='off'?'light':wkLevel}
+function wkOn(){return(gym.on||wkLevel!=='off')&&mode==='camera'}
+function wkAuto(){return wkOn()&&(state==='race'||state==='gym')&&wk.phase!=='drive'}
 function wkReset(){Object.assign(wk,{need:'',phase:'drive',t:0,idx:0,reps:0,stage:0,prog:0,base:null,cal:[],lane:0,side:0,log:{},setT:0,sets:0})}
 function speak(t){try{if(!audioOn()||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.rate=1.08;u.volume=.9;speechSynthesis.speak(u)}catch(e){}}
 function wkTick(dt){
-  if(!wkOn())return false;const L=WK_LV[wkLevel];wk.t+=dt;
+  if(!wkOn())return false;const L=WK_LV[lvKey()];wk.t+=dt;
   if(wk.phase==='drive'&&wkFocus!=='arms'&&wk.t>L.gap-15)loadPose(); // warm up body tracking before the first core set
-  if(wk.phase==='drive'&&wk.t>=L.gap){wk.phase='intro';wk.t=0;wk.ex=nextEx();if(EX[wk.ex].pose)loadPose();wk.reps=0;wk.stage=0;wk.prog=0;wk.base=null;wk.cal=[];wk.side=0;
-    wk.target=L.reps;say('Autopilot on','#7dffb2');beep(520,.12,'sine',.15);beep(780,.16,'sine',.15,.12);speak(EX[wk.ex].name+', '+wk.target+' reps'+(EX[wk.ex].pose?'. Stand up and step back so I can see '+(EX[wk.ex].legs?'your knees':'your hips'):''))}
-  else if(wk.phase==='intro'&&wk.t>=(EX[wk.ex].pose?6:3.2)){wk.phase='set';wk.t=0;beep(880,.2,'square',.12);speak('Go')}
+  if(wk.phase==='drive'&&(gym.on||wk.t>=L.gap)){wk.phase='intro';wk.t=0;wk.ex=nextEx();if(EX[wk.ex].pose)loadPose();wk.reps=0;wk.stage=0;wk.prog=0;wk.base=null;wk.cal=[];wk.side=0;
+    wk.target=L.reps;if(!gym.on)say('Autopilot on','#7dffb2');beep(520,.12,'sine',.15);beep(780,.16,'sine',.15,.12);speak((gym.on?'Set '+(wk.sets+1)+'. ':'')+EX[wk.ex].name+', '+wk.target+' reps'+(EX[wk.ex].pose&&!(gym.on&&wk.sets)?'. Stand up and step back so I can see '+(EX[wk.ex].legs?'your knees':'your hips'):''))}
+  else if(wk.phase==='intro'&&wk.t>=(EX[wk.ex].pose?(gym.on&&wk.sets?4:6):3.2)){wk.phase='set';wk.t=0;beep(880,.2,'square',.12);speak('Go')}
   else if(wk.phase==='set'){wk.setT+=dt;if(wk.reps>=wk.target||wk.t>=Math.max(40,wk.target*4))wkDone()}
-  else if(wk.phase==='rest'&&wk.t>=L.rest){wk.phase='drive';wk.t=0;say('Back to you - take the wheel','#ffc84a');speak('Take the wheel');beep(660,.1,'square',.12);beep(990,.14,'square',.12,.1)}
+  else if(gym.on&&wk.phase==='rest'&&wk.t>=L.rest+3){if(wk.sets>=gym.total)gymFinish();else{wk.phase='drive';wk.t=0}}
+  else if(!gym.on&&wk.phase==='rest'&&wk.t>=L.rest){wk.phase='drive';wk.t=0;say('Back to you - take the wheel','#ffc84a');speak('Take the wheel');beep(660,.1,'square',.12);beep(990,.14,'square',.12,.1)}
   return wk.phase!=='drive';
 }
 function wkDone(){
   const full=wk.reps>=wk.target;wk.log[wk.ex]=(wk.log[wk.ex]||0)+wk.reps;wk.sets++;wk.idx++;
   const bonus=full?300:wk.reps*20;score+=bonus;nitro=Math.min(1,nitro+(full?.4:.15));
-  say(full?'Set complete! +'+bonus:'Good effort +'+bonus,'#7dffb2');speak(full?'Set complete. Rest and shake out your arms':'Good effort. Rest');
+  say(full?'Set complete! +'+bonus:'Good effort +'+bonus,'#7dffb2');speak(gym.on&&wk.sets>=gym.total?'Last set done. Great work':full?'Set complete. Rest and shake out your arms':'Good effort. Rest');
   beep(660,.1,'square',.12);beep(880,.1,'square',.12,.1);beep(1320,.25,'square',.12,.2);emit(W/2,H*.35,40,'#7dffb2',320,.8,3);
   wk.phase='rest';wk.t=0;
   const day=dayKey(new Date()),lg=store.get('airRaceWkLog',{});let e=lg[day];if(typeof e==='number')e={a:e,c:0};e=e||{a:0,c:0};
@@ -327,6 +334,22 @@ function wkDone(){
 }
 function dayKey(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function dayLog(k){const e=store.get('airRaceWkLog',{})[k];return typeof e==='number'?{a:e,c:0}:e||{a:0,c:0}}
+function startGym(){
+  gym.on=true;gym.t=0;gym.total={light:4,medium:6,strong:8}[lvKey()];wkReset();
+  $('over').classList.add('hidden');$('paused').classList.add('hidden');$('start').classList.add('hidden');$('touch').classList.add('hidden');
+  for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.add('hidden');$('gymBar').classList.remove('hidden');
+  mode='camera';cam.on=true;state='gym';musicStop();if(wkFocus!=='arms')loadPose();
+}
+function gymFinish(){
+  state='over';$('gymBar').classList.add('hidden');
+  const tot=Object.values(wk.log).reduce((a,b)=>a+b,0),ww=wkWeek(),mm=Math.floor(gym.t/60),ss=String(Math.floor(gym.t%60)).padStart(2,'0');
+  $('overTitle').textContent=wk.sets>=gym.total?'Workout done':'Workout ended';$('overLabel').textContent='Reps';
+  $('finalScore').textContent=tot;$('finalBest').textContent=`${wk.sets} set${wk.sets===1?'':'s'} in ${mm}:${ss}`;
+  const st=[...Object.entries(wk.log).map(([k,v])=>[v,EX[k].name]),[Math.round(wk.setT)+' s','Exercise time'],[ww.r,'Reps this week'],[ww.streak+' day'+(ww.streak===1?'':'s'),'Streak']];
+  $('stats').innerHTML=st.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('');
+  $('again').textContent='Work out again';$('againHint').textContent='';
+  $('over').classList.remove('hidden');beep(660,.1,'square',.12);beep(990,.2,'square',.12,.12);
+}
 function wkWeek(){let r=0,c=0,d=0,streak=0;const days=[];for(let i=6;i>=0;i--){const dt=new Date(Date.now()-i*864e5),e=dayLog(dayKey(dt));days.push({dt,...e});r+=e.a+e.c;c+=e.c;if(e.a+e.c)d++}
   for(let i=0;i<365;i++){const e=dayLog(dayKey(new Date(Date.now()-i*864e5)));if(e.a+e.c)streak++;else if(i>0)break}
   return{r,c,d,days,streak}}
@@ -407,10 +430,10 @@ function resetRace(){
 }
 function startCountdown(){state='count';countT=performance.now();loopC=-1;musicStop()}
 function pause(reason){
-  if(state!=='race'&&state!=='count')return;state='paused';musicStop();
+  if(state!=='race'&&state!=='count'&&state!=='gym')return;state='paused';musicStop();
   $('pauseText').textContent=reason||'Take a breather.';$('paused').classList.remove('hidden');
 }
-function resume(){$('paused').classList.add('hidden');if(mode==='camera'&&cam.n<(grip==='one'?1:2)){state='wait'}else startCountdown()}
+function resume(){$('paused').classList.add('hidden');if(gym.on){state='gym';return}if(mode==='camera'&&cam.n<(grip==='one'?1:2)){state='wait'}else startCountdown()}
 function gameOver(){
   state='over';speed=0;musicStop();
   const nb=score>best;if(nb){best=score;store.set('airRaceBest_'+trackKey,best)}
@@ -424,8 +447,9 @@ function gameOver(){
   $('againHint').textContent=mode==='camera'?(grip==='one'?'Or hold your hand open toward the camera for 2 seconds.':'Or hold both hands open toward the camera for 2 seconds.'):'Or press Enter.';
   $('over').classList.remove('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.add('hidden');noiseHit(.5,600,.5);
 }
-function again(){$('over').classList.add('hidden');$('paused').classList.add('hidden');resetRace();for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');if(mode==='camera')state='wait';else startCountdown()}
+function again(){if(gym.on){startGym();return}$('over').classList.add('hidden');$('paused').classList.add('hidden');resetRace();for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');if(mode==='camera')state='wait';else startCountdown()}
 function toMenu(){
+  gym.on=false;$('gymBar').classList.add('hidden');$('overTitle').textContent="Time's up";$('overLabel').textContent='Score';$('again').textContent='Race again';
   $('over').classList.add('hidden');$('paused').classList.add('hidden');$('touch').classList.add('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.add('hidden');
   state='title';musicStop();resetRace();syncOpts();$('start').classList.remove('hidden');
 }
@@ -1294,8 +1318,8 @@ function drawFigure(cx,cy,u,ex,now){
   ctx.restore();
 }
 function drawWorkout(now,sm,big){
-  const L=WK_LV[wkLevel];if(!L||state==='title')return;
-  if(wk.phase==='drive'){
+  const L=WK_LV[lvKey()];if(!L||state==='title')return;
+  if(wk.phase==='drive'){if(gym.on)return;
     if(state!=='race')return;const left=Math.ceil(L.gap-wk.t),t=`Next workout in ${left}s · ${EX[nextEx()].name}`;
     ctx.font='700 12px Figtree,system-ui,sans-serif';const tw=ctx.measureText(t).width+24,y=sm?78:94;
     glass(64,y,tw,24,10);text(t,76,y+16,12,left<=5?'#7dffb2':'rgba(255,248,238,.85)','left','700');return;
@@ -1305,12 +1329,12 @@ function drawWorkout(now,sm,big){
   const fu=isPose?u*.72:u,fx=x+u*2,fy=isPose?y+ch*.47:y+ch*.6,tx=x+u*4,rw=big?110:90,ts=big?(sm?20:28):(sm?18:24);
   glass(x,y,cw,ch,18,.84);
   ctx.save();rr(x,y,cw,4,2);ctx.fillStyle='#7dffb2';ctx.fill();ctx.restore();
-  text('AUTOPILOT ON',x+cw-14,y+20,10,'#7dffb2','right','800');
+  text(gym.on?`SET ${Math.min(gym.total,wk.sets+(wk.phase==='rest'?0:1))} OF ${gym.total}`:'AUTOPILOT ON',x+cw-14,y+20,10,'#7dffb2','right','800');
   if(wk.phase==='rest'){
     drawFigure(fx,y+ch*.62,u,'fly',0);
     text('Rest',tx,y+(sm?44:54),ts+4,'#fff8ee','left');
-    wrapText('Drop your arms, roll your shoulders and shake them out. Sip some water.',tx,y+(sm?68:84),cw-u*4-90,18,sm?12:14,'rgba(255,248,238,.85)');
-    const rl=Math.max(0,L.rest-wk.t);text(Math.ceil(rl)+'s',x+cw-24,y+ch-24,sm?26:34,'#ffc84a','right');
+    wrapText('Drop your arms, roll your shoulders and shake them out. Sip some water.'+(gym.on&&wk.sets<gym.total?' Next: '+EX[nextEx()].name+'.':''),tx,y+(sm?68:84),cw-u*4-90,18,sm?12:14,'rgba(255,248,238,.85)');
+    const rl=Math.max(0,L.rest+(gym.on?3:0)-wk.t);text(Math.ceil(rl)+'s',x+cw-24,y+ch-24,sm?26:34,'#ffc84a','right');
     const ww=wkWeek();text(`${wk.sets} set${wk.sets===1?'':'s'} done · ${ww.r} reps this week${ww.streak>1?` · ${ww.streak}-day streak`:''}`,tx,y+ch-16,11,'rgba(255,248,238,.6)','left','700');
     return;
   }
@@ -1439,23 +1463,36 @@ function readHands(now){
 // ---------- exercise layout: you fill the screen, the race shrinks to a corner tile ----------
 let exT=0;
 function frame(t,dt){
-  const ex=wkAuto()&&cam.on&&video.readyState>=2;
+  const gymV=gym.on&&(state==='gym'||state==='paused'||state==='over');
+  const ex=gymV||wkAuto()&&cam.on&&video.readyState>=2;
   exT+=((ex?1:0)-exT)*Math.min(1,dt*5);if(Math.abs(exT-(ex?1:0))<.004)exT=ex?1:0;
+  if(gymV)exT=1;
   if(exT===0){render(t,dt);return}
-  ctx=gctx;render(t,dt);ctx=mainCtx;
+  if(!gymV){ctx=gctx;render(t,dt);ctx=mainCtx}
   ctx.setTransform(DPR,0,0,DPR,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
-  ctx.globalAlpha=exT;drawCamFull();ctx.globalAlpha=1;
-  const sm=W<600,k=.5-.5*Math.cos(exT*Math.PI),tw=lerp(W,sm?W*.4:Math.min(W*.3,420),k),th=tw*H/W,tx=lerp(0,W-tw-12,k),ty=lerp(0,12,k);
+  ctx.globalAlpha=exT;if(video.readyState>=2)drawCamFull();ctx.globalAlpha=1;
+  const sm=W<600;
+  if(gymV){drawGymHead(t,sm);if(state==='gym')drawWorkout(t,sm,true);return}
+  const k=.5-.5*Math.cos(exT*Math.PI),tw=lerp(W,sm?W*.4:Math.min(W*.3,420),k),th=tw*H/W,tx=lerp(0,W-tw-12,k),ty=lerp(0,12,k);
   ctx.save();ctx.shadowColor='rgba(0,0,0,.5)';ctx.shadowBlur=18*k;rr(tx,ty,tw,th,14*k);ctx.fillStyle='#000';ctx.fill();ctx.restore();
   ctx.save();rr(tx,ty,tw,th,14*k);ctx.clip();ctx.drawImage(gameCv,tx,ty,tw,th);ctx.restore();
   ctx.save();rr(tx,ty,tw,th,14*k);ctx.strokeStyle=`rgba(255,255,255,${.35*k})`;ctx.lineWidth=2;ctx.stroke();ctx.restore();
   if(exT>.6){ctx.globalAlpha=(exT-.6)/.4;drawWorkout(t,sm,true);ctx.globalAlpha=1}
 }
-function camMap(){const vw=video.videoWidth||640,vh=video.videoHeight||480,sc=Math.max(W/vw,H/vh),dw=vw*sc,dh=vh*sc;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh}}
+function drawGymHead(now,sm){
+  const mm=Math.floor(gym.t/60),ss=String(Math.floor(gym.t%60)).padStart(2,'0'),cur=Math.min(gym.total,wk.sets+(wk.phase==='rest'?0:1));
+  const t=`Set ${cur} of ${gym.total}  ·  ${mm}:${ss}`;ctx.font=`800 ${sm?13:15}px Figtree,system-ui,sans-serif`;const tw=ctx.measureText(t).width+32;
+  glass(W-tw-14,12,tw,40,12,.7);text(t,W-tw/2-14,38,sm?13:15,'#fff8ee','center','800');
+  for(let i=0;i<gym.total;i++){const x=W-14-tw+16+i*((tw-32)/(gym.total-1||1));ctx.beginPath();ctx.arc(x,60,4,0,6.283);ctx.fillStyle=i<wk.sets?'#7dffb2':i===wk.sets?'#ffc84a':'rgba(255,255,255,.3)';ctx.fill()}
+}
+function camMap(fill){const vw=video.videoWidth||640,vh=video.videoHeight||480,sc=fill?Math.max(W/vw,H/vh):Math.min(W/vw,H/vh),dw=vw*sc,dh=vh*sc;return{ox:(W-dw)/2,oy:(H-dh)/2,dw,dh}}
 const POSE_C=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
 function drawCamFull(){
-  const m=camMap(),P=p=>[m.ox+p.x*m.dw,m.oy+p.y*m.dh];
+  // the whole camera picture is shown (no crop); the spare edges get a dim stretched copy
+  const m=camMap(),f=camMap(true),P=p=>[m.ox+p.x*m.dw,m.oy+p.y*m.dh],ga=ctx.globalAlpha;
+  if(m.dw<W-1||m.dh<H-1){ctx.save();ctx.globalAlpha=ga*.28;ctx.translate(f.ox+f.dw,f.oy);ctx.scale(-1,1);ctx.drawImage(video,0,0,f.dw,f.dh);ctx.restore()}
   ctx.save();ctx.translate(m.ox+m.dw,m.oy);ctx.scale(-1,1);ctx.drawImage(video,0,0,m.dw,m.dh);ctx.restore();
+  ctx.save();ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1;ctx.strokeRect(m.ox+.5,m.oy+.5,m.dw-1,m.dh-1);ctx.restore();
   const gr=ctx.createLinearGradient(0,H*.45,0,H);gr.addColorStop(0,'rgba(0,0,0,0)');gr.addColorStop(1,'rgba(0,0,0,.6)');ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
   ctx.save();ctx.lineCap='round';
   if(EX[wk.ex].pose&&pose.lm){
@@ -1474,8 +1511,9 @@ let last=0,acc=0,loopC=-1;const STEP=1/60;
 function loop(t){
   const dt=Math.min(.1,(t-last)/1000||0);last=t;
   if(cam.on)readHands(t);
-  if(cam.on&&head.on&&viewT>.5&&state!=='title')readFace(t);
+  if(cam.on&&head.on&&viewT>.5&&state!=='title'&&!gym.on)readFace(t);
   if(state==='count'){const c=Math.floor((t-countT)/800);if(c!==loopC){loopC=c;if(c<3)beep(440,.15)}if(t-countT>=2400){state='race';beep(880,.35,'square',.14);say('GO!','#7dffb2');musicStart()}}
+  if(state==='gym'){gym.t+=dt;wkTick(dt)}
   acc+=dt;while(acc>=STEP){update(STEP);acc-=STEP}
   if(cam.on&&wkAuto()&&EX[wk.ex].pose)readPose(t);
   engineTick();frame(t,dt);requestAnimationFrame(loop);
@@ -1571,17 +1609,21 @@ function begin(m){
   if(m==='touch'){$('touch').classList.remove('hidden');startCountdown()}else{$('touch').classList.add('hidden');cam.on=true;state='wait'}
 }
 $('startTouch').addEventListener('click',()=>{ensureAudio();begin('touch')});
-$('startCam').addEventListener('click',async()=>{
-  ensureAudio();const b=$('startCam');b.disabled=true;
-  if(landmarker&&video.readyState>=2){b.disabled=false;begin('camera');return}
+async function openCamera(b,then){
+  ensureAudio();b.disabled=true;
+  if(landmarker&&video.readyState>=2){b.disabled=false;then();return}
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){setStatus('This browser can\'t open the camera here. Try Chrome or Safari over https, or play with keys or touch.',true);b.disabled=false;return}
   setStatus('Asking for camera permission…');
-  try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});video.srcObject=st;await video.play()}
+  try{const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=st;await video.play()}
   catch(e){setStatus('Camera was blocked or is in use by another app. Allow camera access and try again.',true);b.disabled=false;return}
   setStatus('Loading hand tracking (a few MB, first time only)…');
   try{await loadModel()}catch(e){setStatus('Couldn\'t load hand tracking. Check your internet connection and try again.',true);b.disabled=false;return}
-  setStatus('');b.disabled=false;begin('camera');
-});
+  setStatus('');b.disabled=false;then();
+}
+$('startCam').addEventListener('click',()=>openCamera($('startCam'),()=>{gym.on=false;begin('camera')}));
+$('startGym').addEventListener('click',()=>openCamera($('startGym'),startGym));
+$('gymSkip').addEventListener('click',()=>{if(state!=='gym')return;if(wk.phase==='intro'||wk.phase==='set'){wk.idx++;wk.phase='drive';wk.t=0;speak('Skipped')}else if(wk.phase==='rest')wk.t=99});
+$('gymEnd').addEventListener('click',()=>{if(state==='gym'||state==='paused'){$('paused').classList.add('hidden');gymFinish()}});
 $('again').addEventListener('click',()=>{ensureAudio();again()});
 $('menu').addEventListener('click',toMenu);$('menu2').addEventListener('click',toMenu);
 $('pauseBtn').addEventListener('click',()=>{if(state==='paused')resume();else pause()});
