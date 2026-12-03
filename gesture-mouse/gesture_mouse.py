@@ -188,7 +188,7 @@ def open_oak(info, w, h):
     """Colour camera of a Luxonis OAK (OAK-D, OAK-D Lite...). Supports DepthAI v3 and v2."""
     import depthai as dai
     if int(dai.__version__.split(".")[0]) >= 3:
-        pipeline = dai.Pipeline(dai.Device(info)) if info is not None else dai.Pipeline()
+        pipeline = dai.Pipeline()  # connects to the first OAK it finds
         cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
         q = cam.requestOutput((w, h), type=dai.ImgFrame.Type.BGR888p, fps=30).createOutputQueue(maxSize=2, blocking=False)
         pipeline.start()
