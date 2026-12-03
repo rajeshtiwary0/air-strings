@@ -947,37 +947,68 @@ function dialOld(cx,cy,r,f,label){
 }
 
 // ---------- head tracking: look around in the cockpit by moving your head ----------
-const head={on:store.get('airRaceHead',true),det:null,loading:false,ok:false,base:null,cal:[],yaw:0,pitch:0,lean:0,frame:0,lostT:0};
-const look={yaw:0,pitch:0,lean:0,px:0,py:0};
-let visionMod=null,visionFs=null;
+const head={on:store.get('airRaceHead',true),det:null,loading:false,ok:false,base:null,cal:[],yaw:0,pitch:0,lean:0,frame:0,lostT:0,kind:'',kp:null,box:null,f:null};
+const look={yaw:0,pitch:0,lean:0,px:0,py:0,vy:0,vp:0,vl:0};
+// One Euro filter: heavy smoothing while your head is still, quick response when you really turn
+function oneEuro(minC,beta){let x=null,dx=0,t0=0;const al=(c,dt)=>1/(1+1/(2*Math.PI*c*dt));
+  return{reset(){x=null},f(v,t){if(x===null){x=v;t0=t;return v}const dt=Math.max(.008,(t-t0)/1000);t0=t;
+    dx+=al(1,dt)*((v-x)/dt-dx);x+=al(minC+beta*Math.abs(dx),dt)*(v-x);return x}}}
+function headFilters(){head.f={yaw:oneEuro(.45,1.6),pitch:oneEuro(.45,1.6),lean:oneEuro(.3,.8),pts:Array.from({length:6},()=>[oneEuro(1.2,4),oneEuro(1.2,4)]),box:[oneEuro(1,3),oneEuro(1,3),oneEuro(.8,2),oneEuro(.8,2)]}}
+headFilters();
+function recentreHead(){head.base=null;head.cal=[];headFilters()}
 async function loadFace(){
   if(head.det||head.loading||!visionMod)return;head.loading=true;
-  const opts=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:d},runningMode:'VIDEO',minDetectionConfidence:.5});
-  try{head.det=await visionMod.FaceDetector.createFromOptions(visionFs,opts('GPU'))}catch(e){try{head.det=await visionMod.FaceDetector.createFromOptions(visionFs,opts('CPU'))}catch(e2){head.failed=true}}
-  head.loading=false;
+  // face mesh (478 points) gives a much steadier head pose; the small face detector is the fallback
+  const lm=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task',delegate:d},runningMode:'VIDEO',numFaces:1,minFaceDetectionConfidence:.5,minFacePresenceConfidence:.5,minTrackingConfidence:.5});
+  const fd=d=>({baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite',delegate:d},runningMode:'VIDEO',minDetectionConfidence:.5});
+  const tries=[['mesh',()=>visionMod.FaceLandmarker.createFromOptions(visionFs,lm('GPU'))],['mesh',()=>visionMod.FaceLandmarker.createFromOptions(visionFs,lm('CPU'))],
+    ['box',()=>visionMod.FaceDetector.createFromOptions(visionFs,fd('GPU'))],['box',()=>visionMod.FaceDetector.createFromOptions(visionFs,fd('CPU'))]];
+  for(const[k,mk]of tries){try{head.det=await mk();head.kind=k;break}catch(e){}}
+  if(!head.det)head.failed=true;head.loading=false;
 }
+const avgP=(L,ids)=>{let x=0,y=0;for(const i of ids){x+=L[i].x;y+=L[i].y}return{x:x/ids.length,y:y/ids.length}};
 function readFace(now){
   if(!head.det){loadFace();return}
   if(video.readyState<2||(head.frame++%2))return;
   let res;try{res=head.det.detectForVideo(video,now)}catch(e){return}
-  const d=res&&res.detections&&res.detections[0],k=d&&d.keypoints;
-  if(!k||k.length<3){if(!head.lostT)head.lostT=now;if(now-head.lostT>600){head.ok=false;head.kp=null}return}
-  head.lostT=0;head.kp=k.map(p=>({x:1-p.x,y:p.y}));
-  {const bb=d.boundingBox,vw=video.videoWidth||640,vh=video.videoHeight||480;
-   head.box=bb&&bb.width?{x:1-(bb.originX+bb.width/2)/vw,y:(bb.originY+bb.height/2)/vh,w:bb.width/vw,h:bb.height/vh}:null}
-  const asp=(video.videoWidth||640)/(video.videoHeight||480),re=k[0],le=k[1],no=k[2];
-  const ex=(re.x+le.x)/2,ey=(re.y+le.y)/2,ed=Math.hypot((le.x-re.x)*asp,le.y-re.y)||1e-3;
-  const raw={yaw:(no.x-ex)*asp/ed,pitch:(no.y-ey)/ed,lean:ex-.5};
-  if(!head.base){head.cal.push(raw);if(head.cal.length>=15){const n=head.cal.length;head.base={yaw:head.cal.reduce((s,r)=>s+r.yaw,0)/n,pitch:head.cal.reduce((s,r)=>s+r.pitch,0)/n,lean:head.cal.reduce((s,r)=>s+r.lean,0)/n};head.cal=[];say('Head look ready','#7fd3ff')}return}
-  let dy=raw.yaw-head.base.yaw,dp=head.base.pitch-raw.pitch,dl=raw.lean-head.base.lean;
-  if(Math.abs(dy)<.08&&Math.abs(dp)<.06){head.base.yaw+=dy*.004;head.base.pitch-=dp*.004;head.base.lean+=dl*.004}
-  const dz=(v,z)=>Math.abs(v)<z?0:v-Math.sign(v)*z;
-  head.yaw=clamp(dz(dy,.03)*4,-.85,.85);head.pitch=clamp(dz(dp,.03)*2.5,-.3,.3);head.lean=clamp(dz(dl,.01)*1.4,-.12,.12);head.ok=true;
+  const vw=video.videoWidth||640,vh=video.videoHeight||480,asp=vw/vh;
+  let raw,kp,box;
+  const L=res&&res.faceLandmarks&&res.faceLandmarks[0];
+  if(L&&L.length>=468){
+    // eyes, nose tip, lips, cheeks; forehead (10) and chin (152) for pitch
+    const re=avgP(L,[33,133]),le=avgP(L,[362,263]),no=L[1],mo=avgP(L,[13,14]),rc=L[234],lc=L[454],fh=L[10],ch=L[152];
+    const fw=Math.hypot((lc.x-rc.x)*asp,lc.y-rc.y)||1e-3,fhh=Math.hypot((ch.x-fh.x)*asp,ch.y-fh.y)||1e-3;
+    const mx=(rc.x+lc.x)/2,my=(fh.y+ch.y)/2;
+    raw={yaw:(no.x-mx)*asp/fw*2.5,pitch:(no.y-my)/fhh*3.2,lean:mx-.5};
+    kp=[re,le,no,mo,rc,lc];
+    let x0=1,x1=0,y0=1,y1=0;for(const i of[10,152,234,454,127,356,172,397]){const q=L[i];x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y)}
+    box={x:1-(x0+x1)/2,y:(y0+y1)/2+(y1-y0)*.064,w:(x1-x0)*.95,h:(y1-y0)*.8};
+  }else{
+    const d=res&&res.detections&&res.detections[0],k=d&&d.keypoints;
+    if(k&&k.length>=3){const re=k[0],le=k[1],no=k[2],ex=(re.x+le.x)/2,ey=(re.y+le.y)/2,ed=Math.hypot((le.x-re.x)*asp,le.y-re.y)||1e-3;
+      raw={yaw:(no.x-ex)*asp/ed,pitch:(no.y-ey)/ed,lean:ex-.5};kp=k;
+      const bb=d.boundingBox;box=bb&&bb.width?{x:1-(bb.originX+bb.width/2)/vw,y:(bb.originY+bb.height/2)/vh,w:bb.width/vw,h:bb.height/vh}:null}
+  }
+  if(!raw){if(!head.lostT)head.lostT=now;if(now-head.lostT>1200){head.ok=false;head.kp=null}return}  // hold the view through short dropouts
+  head.lostT=0;const F=head.f;
+  head.kp=kp.map((p,i)=>F.pts[i]?{x:F.pts[i][0].f(1-p.x,now),y:F.pts[i][1].f(p.y,now)}:{x:1-p.x,y:p.y});
+  head.box=box?{x:F.box[0].f(box.x,now),y:F.box[1].f(box.y,now),w:F.box[2].f(box.w,now),h:F.box[3].f(box.h,now)}:null;
+  const r={yaw:F.yaw.f(raw.yaw,now),pitch:F.pitch.f(raw.pitch,now),lean:F.lean.f(raw.lean,now)};
+  if(!head.base){head.cal.push(r);if(head.cal.length>=20){const n=head.cal.length;head.base={yaw:head.cal.reduce((s,q)=>s+q.yaw,0)/n,pitch:head.cal.reduce((s,q)=>s+q.pitch,0)/n,lean:head.cal.reduce((s,q)=>s+q.lean,0)/n};head.cal=[];say('Head look ready','#7fd3ff')}return}
+  let dy=r.yaw-head.base.yaw,dp=head.base.pitch-r.pitch,dl=r.lean-head.base.lean;
+  if(Math.abs(dy)<.06&&Math.abs(dp)<.05){head.base.yaw+=dy*.003;head.base.pitch-=dp*.003;head.base.lean+=dl*.003}
+  // soft dead zone + gentle curve: small wobbles do nothing, a real turn ramps in smoothly
+  const resp=(v,z,g,m)=>{const a=Math.max(0,Math.abs(v)-z);return Math.sign(v)*Math.min(m,g*a*(a<.08?a/.08*.5+.5:1))};
+  // backlash: ignore tiny back-and-forth wobble once you are holding a look direction
+  const bl=(h,v,g)=>{const d=v-h;return Math.abs(d)<=g?h:v-Math.sign(d)*g};
+  head.yaw=bl(head.yaw,resp(dy,.05,3.6,.85),.035);head.pitch=bl(head.pitch,resp(dp,.05,2.2,.3),.015);head.lean=bl(head.lean,resp(dl,.02,1,.08),.006);head.ok=true;
 }
 function updateLook(dt){
-  const on=viewT>.5&&state!=='title'&&state!=='over',kl=(keys.has('q')?1:0)-(keys.has('e')?1:0);
-  const ty=on?(kl?kl*.85:head.on&&head.ok&&cam.on?head.yaw:0):0,tp=on&&!kl&&head.on&&head.ok&&cam.on?head.pitch:0,tl=on&&!kl&&head.on&&head.ok&&cam.on?head.lean:0;
-  const r=Math.min(1,dt*8);look.yaw+=(ty-look.yaw)*r;look.pitch+=(tp-look.pitch)*r;look.lean+=(tl*W-look.lean)*r;
+  const on=viewT>.5&&state!=='title'&&state!=='over',kl=(keys.has('q')?1:0)-(keys.has('e')?1:0),hv=on&&!kl&&head.on&&head.ok&&cam.on;
+  const ty=on?(kl?kl*.85:hv?head.yaw:0):0,tp=hv?head.pitch:0,tl=hv?head.lean*W:0;
+  // critically damped spring: no snapping, no overshoot
+  const sp=(x,v,t,w)=>{const h=Math.min(dt,.05),a=w*w*(t-x)-2*w*v;v+=a*h;return[x+v*h,v]};
+  const w=kl?10:6;[look.yaw,look.vy]=sp(look.yaw,look.vy,ty,w);[look.pitch,look.vp]=sp(look.pitch,look.vp,tp,w);[look.lean,look.vl]=sp(look.lean,look.vl,tl,5);
   look.px=Math.tan(look.yaw)*.42*W*viewT;look.py=Math.tan(look.pitch)*.42*H*viewT;
 }
 
@@ -1281,7 +1312,7 @@ addEventListener('keydown',e=>{
   if(k==='p'||k==='escape'){if(state==='paused'){cam.pausedByHands=false;resume()}else pause();return}
   if(k==='m'&&state!=='title'){ensureAudio();setMusic(!musicOn);return}
   if(k==='v'||k==='c'){setView(view==='fpp'?'tpp':'fpp');return}
-  if(k==='r'){head.base=null;head.cal=[];say('Recentring head look - hold still','#7fd3ff');return}
+  if(k==='r'){recentreHead();say('Recentring head look - hold still','#7fd3ff');return}
   keys.add(k);
 });
 addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
