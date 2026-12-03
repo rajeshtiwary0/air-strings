@@ -472,7 +472,7 @@ function pause(reason){
   if(state!=='race'&&state!=='count'&&state!=='gym')return;state='paused';musicStop();
   $('pauseText').textContent=reason||'Take a breather.';$('paused').classList.remove('hidden');
 }
-function resume(){$('paused').classList.add('hidden');if(gym.on){state='gym';return}if(mode==='camera'&&cam.n<(grip==='one'?1:2)){state='wait'}else startCountdown()}
+function resume(){$('paused').classList.add('hidden');if(mode!=='camera')cam.pausedByHands=false;if(gym.on){state='gym';return}if(mode==='camera'&&cam.n<(grip==='one'?1:2)){state='wait'}else startCountdown()}
 function gameOver(){
   state='over';speed=0;musicStop();
   const nb=score>best;if(nb){best=score;store.set('airRaceBest_'+trackKey,best)}
@@ -1808,7 +1808,7 @@ function readHands(now){
     cam.seen2=0;cam.brakeN=0;cam.brake=false;cam.nitro=false;cam.open2=0;cam.nT=0;cam.sz=0;if(!hands.length)cam.base=0;
     cam.steer=hands.length===1?clamp((hands[0].c.x-.5)*2.6,-1,1):0;
     // during a workout set or rest the car drives itself, so dropping your arms is fine
-    if(hands.length===0&&state==='race'&&!auto){if(!cam.lost)cam.lost=now;if(now-cam.lost>1500){cam.pausedByHands=true;pause(one?'Paused because your hand left the camera. Raise it to carry on.':'Paused because your hands left the camera. Raise both hands to carry on.')}}
+    if(hands.length===0&&state==='race'&&!auto&&mode==='camera'){if(!cam.lost)cam.lost=now;if(now-cam.lost>1500){cam.pausedByHands=true;pause(one?'Paused because your hand left the camera. Raise it to carry on.':'Paused because your hands left the camera. Raise both hands to carry on.')}}
     else cam.lost=0;
   }
 }
@@ -1968,7 +1968,7 @@ $('gBack').addEventListener('click',closeGarage);
 addEventListener('keydown',e=>{if(!gOpen)return;if(e.key==='ArrowLeft')pickModel(gIdx-1);else if(e.key==='ArrowRight')pickModel(gIdx+1);else if(e.key==='Escape')closeGarage();else if(e.key==='Enter')$('gDone').click();e.stopImmediatePropagation()},true);
 function begin(m){
   mode=m;$('start').classList.add('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');resetRace();
-  if(m==='touch'){$('touch').classList.remove('hidden');startCountdown()}else{$('touch').classList.add('hidden');cam.on=true;state='wait'}
+  if(m==='touch'){$('touch').classList.remove('hidden');cam.on=false;Object.assign(cam,{n:0,hands:[],steer:0,brake:false,nitro:false,lost:0,pausedByHands:false});startCountdown()}else{$('touch').classList.add('hidden');cam.on=true;state='wait'}
 }
 $('startTouch').addEventListener('click',()=>{ensureAudio();begin('touch')});
 async function openCamera(b,then){
