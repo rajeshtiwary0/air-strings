@@ -28,10 +28,13 @@ CONN = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9), 
 HINTS = [("move", "Move hand", "Cursor"), ("click", "Pinch thumb + index", "Click"),
          ("drag", "Pinch and hold, move", "Drag"), ("right", "Pinch thumb + middle", "Right-click"),
          ("scroll", "Two fingers up, move", "Scroll"), ("swipe", "Swipe with open palm", "Switch tab"),
-         ("pause", "Fist for 1 second", "Pause")]
+         ("pause", "Fist for 1 second", "Pause"), ("volume", "Thumbs up / down, hold", "Volume"),
+         ("media", "Three fingers up", "Play / pause"), ("shot", "Thumb + pinky out", "Screenshot")]
 STATUS = {"starting": ("Starting camera", DIM), "no hand": ("No hand in view", DIM), "move": ("Tracking", GREEN),
           "pinch": ("Pinching", GOLD), "drag": ("Dragging", GOLD), "scroll": ("Scrolling", BLUE),
-          "fist": ("Fist - hold to pause", GOLD), "paused": ("Paused", RED)}
+          "fist": ("Fist - hold to pause", GOLD), "paused": ("Paused", RED),
+          "idle": ("Idle - saving power", DIM), "vol_up": ("Volume up", BLUE), "vol_down": ("Volume down", BLUE),
+          "media": ("Play / pause", BLUE), "shot": ("Screenshot", BLUE)}
 
 
 def rrect(cr, x, y, w, h, r):
@@ -127,6 +130,7 @@ def run(shared, worker, mini=False, tutorial=()):
             thumb, hand, status, in_box = shared.thumb, shared.hand, shared.status, shared.in_box
             action = shared.action if now - shared.action_t < 0.9 else None
             tut, done_t, fps, box = (dict(shared.tutorial) if shared.tutorial is not None else None), shared.done_t, shared.fps, shared.box
+            note = shared.message if now - shared.message_t < 2.5 else ""
         H = ui["h"]
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
@@ -187,9 +191,11 @@ def run(shared, worker, mini=False, tutorial=()):
         y += 24
 
         # one live tip, most important first
-        if status == "paused":
+        if note:
+            tip = note
+        elif status == "paused":
             tip = "Paused. Hold a fist for 1 second to resume."
-        elif status in ("no hand", "starting"):
+        elif status in ("no hand", "starting", "idle"):
             tip = "Raise one hand so the camera can see it, palm facing the screen."
         elif not in_box:
             tip = "Bring your hand inside the yellow box - it maps to the whole screen."
@@ -215,7 +221,8 @@ def run(shared, worker, mini=False, tutorial=()):
             for key, how, what in HINTS:
                 live = (key == action) or (key == "move" and status == "move" and not action) or \
                        (key == "drag" and status == "drag") or (key == "scroll" and status == "scroll") or \
-                       (key == "pause" and status in ("fist", "paused"))
+                       (key == "pause" and status in ("fist", "paused")) or \
+                       (key == "volume" and status in ("vol_up", "vol_down")) or (key == status)
                 if live:
                     rrect(cr, PAD - 4, y - 2, W - PAD * 2 + 8, 21, 6)
                     cr.set_source_rgba(*GOLD, .2)
@@ -243,10 +250,22 @@ def run(shared, worker, mini=False, tutorial=()):
                 y += 20
         return True
 
+    def shoot():
+        path = shared.shot_func()
+        shared.note(f"Screenshot saved: {path.split('/')[-1]}" if path else "Screenshot failed (is grim installed?)")
+        print(f"\n>> {shared.message}")
+        win.show_all()
+        return False
+
     def tick():
         if not worker.is_alive() or not shared.running:
             Gtk.main_quit()
             return False
+        if shared.shot_request:
+            shared.shot_request = False
+            win.hide()
+            GLib.timeout_add(250, shoot)
+            return True
         h = height()
         if h != ui["h"]:
             ui["h"] = h

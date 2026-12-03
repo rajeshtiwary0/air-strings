@@ -6,6 +6,7 @@ cd "$(dirname "$0")"
 echo "== Installing system packages =="
 sudo apt-get update
 sudo apt-get install -y python3-venv python3-dev build-essential python3-evdev libnotify-bin
+sudo apt-get install -y playerctl grim || true
 sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-gtklayershell-0.1 || echo "(overlay packages missing - Gesture Mouse will run without the on-screen overlay)"
 sudo apt-get install -y python3-picamera2 || echo "(picamera2 not installed - fine if you use a USB webcam)"
 

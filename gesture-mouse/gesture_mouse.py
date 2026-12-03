@@ -40,6 +40,7 @@ def parse_args():
     p.add_argument("--smooth", type=float, default=1.0, help="steadiness when still (lower = steadier, laggier)")
     p.add_argument("--speed", type=float, default=8.0, help="responsiveness when moving fast (higher = snappier)")
     p.add_argument("--no-swipe", action="store_true", help="turn off the tab-switch swipe")
+    p.add_argument("--no-idle", action="store_true", help="keep full speed even when no hand is in view")
     p.add_argument("--no-overlay", action="store_true", help="run without the on-screen overlay")
     p.add_argument("--mini", action="store_true", help="smaller overlay: camera and status only, no gesture list")
     p.add_argument("--tutorial", action="store_true", help="show the getting-started checklist again")
@@ -96,7 +97,7 @@ class VirtualInput:
         }
         try:
             self.mouse = UInput(mouse_caps, name="gesture-mouse-pointer", version=0x3)
-            self.kbd = UInput({e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_TAB]}, name="gesture-mouse-keys", version=0x3)
+            self.kbd = UInput({e.EV_KEY: [e.KEY_LEFTCTRL, e.KEY_LEFTSHIFT, e.KEY_TAB, e.KEY_PLAYPAUSE]}, name="gesture-mouse-keys", version=0x3)
         except PermissionError:
             sys.exit("No permission for /dev/uinput. Run ./install.sh, then log out and back in (or reboot).")
         except OSError as err:
@@ -130,6 +131,13 @@ class VirtualInput:
             return
         self.mouse.write(self.e.EV_REL, self.e.REL_WHEEL, steps)
         self.mouse.syn()
+
+    def play_pause_key(self):
+        if self.dry:
+            print("  [play/pause key]")
+            return
+        self.kbd.write(self.e.EV_KEY, self.e.KEY_PLAYPAUSE, 1); self.kbd.syn()
+        self.kbd.write(self.e.EV_KEY, self.e.KEY_PLAYPAUSE, 0); self.kbd.syn()
 
     def next_tab(self, forward):
         if self.dry:
@@ -260,6 +268,57 @@ def notify(msg):
     print(f"\n>> {msg}")
 
 
+def run_quiet(cmd, capture=False):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=3)
+        return r.stdout if capture else r.returncode == 0
+    except Exception:
+        return "" if capture else False
+
+
+def change_volume(up, dry=False):
+    """Raise or lower the volume by 5%; returns the new level (0-150) or None."""
+    if dry:
+        print(f"  [volume {'up' if up else 'down'}]")
+        return None
+    if shutil.which("wpctl"):
+        run_quiet(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", "5%+" if up else "5%-"])
+        out = run_quiet(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"], capture=True)
+        try:
+            return round(float(out.split()[1]) * 100)
+        except Exception:
+            return None
+    if shutil.which("amixer"):
+        out = run_quiet(["amixer", "sset", "Master", "5%+" if up else "5%-"], capture=True)
+        try:
+            return int(out.split("[")[1].split("%")[0])
+        except Exception:
+            return None
+    return None
+
+
+def play_pause(out):
+    if shutil.which("playerctl") and run_quiet(["playerctl", "play-pause"]):
+        return
+    out.play_pause_key()
+
+
+def take_screenshot(dry=False):
+    """Saves a screenshot to ~/Pictures/Screenshots and returns the path, or None."""
+    folder = os.path.expanduser("~/Pictures/Screenshots")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, time.strftime("Screenshot-%Y%m%d-%H%M%S.png"))
+    if dry:
+        print(f"  [screenshot -> {path}]")
+        return path
+    if os.environ.get("WAYLAND_DISPLAY") and shutil.which("grim") and run_quiet(["grim", path]):
+        return path
+    for cmd in (["scrot", path], ["import", "-window", "root", path]):
+        if shutil.which(cmd[0]) and run_quiet(cmd):
+            return path
+    return None
+
+
 def load_state():
     try:
         with open(STATE_FILE) as f:
@@ -298,6 +357,12 @@ class Shared:
         self.tutorial = tutorial   # dict step -> done, or None when finished
         self.done_t = 0.0          # when the tutorial was completed (for a short "all set")
         self.running = True
+        self.message, self.message_t = "", 0.0   # short-lived note, e.g. "Volume 45%"
+        self.shot_request = False                 # the overlay hides itself, then takes the screenshot
+        self.shot_func = None
+
+    def note(self, msg):
+        self.message, self.message_t = msg, time.monotonic()
 
     def flash(self, action):
         self.action, self.action_t = action, time.monotonic()
@@ -316,6 +381,8 @@ def track(a, shared, landmarker, read, out, mp):
     fist_t, fist_done, scroll_y, swipe_hist = 0.0, False, None, []
     last_ts, frames, fps_t = 0, 0, time.monotonic()
     travel, last_cur, pauses = 0.0, None, 0
+    pose, pose_t, pose_fired, last_vol = None, 0.0, False, 0.0   # held poses: volume, media, screenshot
+    last_hand = time.monotonic()
     dist = lambda p, q: math.hypot(p[0] - q[0], p[1] - q[1])
 
     def tick(step):
@@ -328,6 +395,7 @@ def track(a, shared, landmarker, read, out, mp):
                     st = load_state(); st["tutorial_done"] = True; save_state(st)
 
     while shared.running:
+        loop_t = time.monotonic()
         rgb = read()
         if rgb is None:
             continue
@@ -345,9 +413,13 @@ def track(a, shared, landmarker, read, out, mp):
             pinch = rpinch = was_pinch = was_rpinch = False
             scroll_y, swipe_hist, fist_t = None, [], 0.0
             fx.reset(); fy.reset()
+            pose, pose_fired = None, False
             if paused:
                 status = "paused"
+            elif not a.no_idle and now - last_hand > 2.0:
+                status = "idle"
         else:
+            last_hand = now
             lm = res.hand_landmarks[0]
             P = [(p.x * w / h, p.y) for p in lm]          # aspect-corrected, for distances
             Nm = [(1 - p.x, p.y) for p in lm]              # mirrored, for screen position
@@ -356,12 +428,25 @@ def track(a, shared, landmarker, read, out, mp):
             ext = [dist(P[t], P[0]) / (dist(P[m], P[0]) or 1e-6) for t, m in ((8, 5), (12, 9), (16, 13), (20, 17))]
             up = [r > 1.5 for r in ext]
             curled = [r < 1.25 for r in ext]
-            fist = all(curled) and dist(P[4], P[5]) / size < 0.6
+            fist = all(curled) and dist(P[4], P[5]) / size < 0.5
             pi_d, pm_d = dist(P[4], P[8]) / size, dist(P[4], P[12]) / size
             pinch = (not fist) and ext[0] > 0.85 and pi_d < (0.45 if pinch else 0.3)
             rpinch = (not fist) and (not pinch) and ext[1] > 0.85 and pm_d < (0.45 if rpinch else 0.3)
             scroll_pose = up[0] and up[1] and curled[2] and curled[3] and pi_d > 0.45
             open_palm = all(up)
+            thumb_out = dist(P[4], P[5]) / size > 0.55
+            thumb_dy = (P[4][1] - P[2][1]) / size
+            held = None
+            if all(curled) and thumb_out and thumb_dy < -0.35:
+                held = "vol_up"
+            elif all(curled) and thumb_out and thumb_dy > 0.35:
+                held = "vol_down"
+            elif up[0] and up[1] and up[2] and curled[3] and not pinch:
+                held = "media"
+            elif thumb_out and up[3] and curled[0] and curled[1] and curled[2]:
+                held = "shot"
+            if held != pose:
+                pose, pose_t, pose_fired = held, now, False
             ax = sum(Nm[i][0] for i in (0, 5, 9, 13)) / 4
             ay = sum(Nm[i][1] for i in (0, 5, 9, 13)) / 4
             in_box = L - 0.03 <= ax <= R + 0.03 and T - 0.03 <= ay <= B + 0.03
@@ -382,6 +467,27 @@ def track(a, shared, landmarker, read, out, mp):
 
             if paused or fist:
                 status = "paused" if paused else "fist"
+            elif pose is not None:
+                status = pose
+                hold = now - pose_t
+                if pose in ("vol_up", "vol_down"):
+                    if hold > 0.35 and now - last_vol > 0.3:
+                        level = change_volume(pose == "vol_up", a.dry_run)
+                        last_vol = now
+                        shared.flash("volume")
+                        shared.note(f"Volume {level}%" if level is not None else ("Volume up" if pose == "vol_up" else "Volume down"))
+                elif pose == "media" and hold > 0.5 and not pose_fired:
+                    pose_fired = True
+                    play_pause(out); shared.flash("media"); shared.note("Play / pause")
+                elif pose == "shot" and hold > 0.6 and not pose_fired:
+                    pose_fired = True
+                    shared.flash("shot")
+                    if shared.shot_func is not None:
+                        shared.shot_request = True   # the overlay steps aside first
+                    else:
+                        path = take_screenshot(a.dry_run)
+                        shared.note(f"Screenshot saved: {os.path.basename(path)}" if path else "Screenshot failed (is grim installed?)")
+                        notify(shared.message)
             else:
                 sx = min(max((ax - L) / (R - L), 0), 1)
                 sy = min(max((ay - T) / (B - T), 0), 1)
@@ -437,6 +543,8 @@ def track(a, shared, landmarker, read, out, mp):
             shared.thumb, shared.hand, shared.status, shared.in_box = thumb, hand, status, in_box
             if cursor is not None:
                 shared.cursor = cursor
+        if status == "idle":   # nobody's using it: check ~6 times a second to save CPU
+            time.sleep(max(0.0, 1 / 6 - (time.monotonic() - loop_t)))
 
 
 def main():
@@ -474,6 +582,8 @@ def main():
             except Exception as err:
                 print(f"(Overlay unavailable, running without it: {err})")
                 overlay = None
+        if overlay is not None:
+            shared.shot_func = lambda: take_screenshot(a.dry_run)
         worker.start()
         if overlay is not None:
             overlay.run(shared, worker, mini=a.mini, tutorial=TUTORIAL)

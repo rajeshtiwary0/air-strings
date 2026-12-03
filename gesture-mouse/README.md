@@ -13,6 +13,11 @@ Control the Raspberry Pi desktop with one hand in front of a camera: a Luxonis O
 | Index + middle finger up, move hand up/down | Scroll |
 | Fast sideways swipe with an open palm | Next / previous browser tab |
 | Fist held for 1 second | Pause or resume tracking |
+| Thumbs up / thumbs down, hold | Volume up / down (repeats while held) |
+| Three fingers up (index, middle, ring) | Play / pause media |
+| Thumb and little finger out | Screenshot to `~/Pictures/Screenshots` (the overlay steps aside first) |
+
+When no hand has been in view for 2 seconds, it drops to about 6 checks a second to save CPU, and wakes instantly when a hand appears (turn off with `--no-idle`).
 
 ## On-screen overlay
 
@@ -57,6 +62,7 @@ Press `Ctrl+C` in the terminal to stop.
 | `--speed 8` | Higher = snappier on fast moves. |
 | `--camera oak` / `--camera pi` / `--camera 0` | Force an OAK, the Pi camera, or a USB webcam. |
 | `--no-swipe` | Turn off the tab-switch swipe. |
+| `--no-idle` | Stay at full speed even when no hand is in view. |
 | `--dry-run` | Print gestures without moving the real cursor. |
 
 ## Troubleshooting
