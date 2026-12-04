@@ -139,8 +139,8 @@ a{color:var(--gold)}
     <div class="ksub">Apni gaadi chuno</div>
     <div class="kcars" id="kidCars"></div>
     <button id="kidGo" class="kgo">▶&nbsp; Chalo!</button>
-    <div class="krow"><button id="kidDiwali" class="kchip">🪔 Diwali</button><button id="kidPractice" class="kchip">🎓 Practice</button><button id="kidSound" class="kchip">🔊 Sound</button></div>
-    <p class="kadult">For grown-ups: turn the sound on. On iPhone, tap <b>Allow</b> when asked about motion, so tilting the phone steers the car (otherwise he can tap the left and right sides of the screen). <span id="kidStickers"></span><br><a href="#" id="kidFlip">Steering feels reversed?</a> · <a href="#" id="kidExit">Grown-up menu</a></p>
+    <div class="krow"><button id="kidDiwali" class="kchip">🪔 Diwali</button><button id="kidPractice" class="kchip">🎓 Practice</button><button id="kidSound" class="kchip">🔊 Test sound</button></div>
+    <p class="kadult">For grown-ups: tap <b>🔊 Test sound</b> first — you should hear “Namaste!”. Turn the volume up; on iPhone also flip the side switch off Silent. Open the link in Chrome or Safari (not inside WhatsApp). On iPhone, tap <b>Allow</b> when asked about motion, so tilting the phone steers the car (otherwise he can tap the left and right sides of the screen). <span id="kidStickers"></span><br><b id="kidDiag"></b><br><a href="#" id="kidFlip">Steering feels reversed?</a> · <a href="#" id="kidExit">Grown-up menu</a></p>
   </div>
 </div>
 <div id="kidPad" class="hidden"><div id="kpL"><span>◀</span></div><div id="kpR"><span>▶</span></div><button id="kpTurbo" aria-label="Turbo">🚀<b>Turbo</b></button></div>
@@ -703,9 +703,10 @@ const STICKERS=['🦁','🐘','🦚','🐯','🚀','🌈','🎈','🪁','🍭','
 // voice: a Hindi voice reads the Devanagari line (English words stay English); otherwise an Indian-English voice reads the Roman Hinglish line
 let vHi=null,vEn=null;
 function pickVoices(){try{const vs=speechSynthesis.getVoices();vHi=vs.find(v=>/^hi[-_]?IN/i.test(v.lang))||vs.find(v=>/^hi/i.test(v.lang))||null;vEn=vs.find(v=>/en[-_]IN/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}}
-if(window.speechSynthesis){pickVoices();speechSynthesis.onvoiceschanged=pickVoices}
+if(window.speechSynthesis){pickVoices();speechSynthesis.onvoiceschanged=()=>{pickVoices();const k=document.getElementById('kid');if(k&&!k.classList.contains('hidden')&&typeof kidCarsUI==='function')kidCarsUI()}}
 const KL={
   hello:['नमस्ते! चलो, गाड़ी चलाना सीखते हैं!','Namaste! Chalo, gaadi chalaana seekhte hain!'],
+  test:['नमस्ते! आवाज़ आ रही है? चलो खेलते हैं!','Namaste! Awaaz aa rahi hai? Chalo khelte hain!'],
   holdT:['Phone को steering wheel की तरह, दोनों हाथों से पकड़ो।','Phone ko steering wheel ki tarah, dono haathon se pakdo.'],
   holdP:['Phone को दोनों हाथों से पकड़ो। अंगूठे से screen दबाना है।','Phone ko dono haathon se pakdo. Angoothe se screen dabaana hai.'],
   leftT:['अब phone को left घुमाओ... left!','Ab phone ko left ghumao... left!'],
@@ -724,10 +725,34 @@ const KL={
   rest:['बहुत बढ़िया खेले! थोड़ा break लेते हैं? आँखों को आराम दो।','Bahut badhiya khele! Thoda break lete hain? Aankhon ko aaraam do.'],
   praise:[['Great job!','Great job!'],['शाबाश!','Shabaash!'],['वाह! क्या बात है!','Waah! Kya baat hai!'],['Super!','Super!'],['Great job! और stars!','Great job! Aur stars!']]
 };
+// Speaking is fragile on phones, so this is defensive:
+// - never cancel() right before speak() (iOS Safari then drops the new line); only cancel when something is still talking
+// - if the Hindi voice errors or stays silent for 1.5 s (common when it isn't downloaded), switch to the Indian-English voice
+// - game sound ducks while the coach talks so the voice is easy to hear
+const kidDiag={ok:!!window.speechSynthesis,started:0,err:'',voice:'',hiBad:false};
+let curU=null;
+function duck(on){try{if(master)master.gain.setTargetAtTime(on?.28:.9,AC.currentTime,.06)}catch(e){}}
+function speakLine(L,useHi){
+  const ss=speechSynthesis,u=new SpeechSynthesisUtterance(useHi?L[0]:L[1]),v=useHi?vHi:vEn;
+  if(v){u.voice=v;u.lang=v.lang}else u.lang=useHi?'hi-IN':'en-IN';u.rate=.92;u.pitch=1.15;u.volume=1;
+  let started=false;kidDiag.voice=(v?v.name+' ('+v.lang+')':'default '+u.lang);
+  u.onstart=()=>{started=true;kidDiag.started++;kidDiag.err='';duck(true)};
+  u.onend=()=>duck(false);
+  u.onerror=e=>{duck(false);kidDiag.err=e.error||'error';if(useHi&&!started&&e.error!=='interrupted'&&e.error!=='canceled'){kidDiag.hiBad=true;speakLine(L,false)}};
+  if(useHi)setTimeout(()=>{if(!started&&curU===u&&!kidDiag.hiBad){kidDiag.hiBad=true;kidDiag.err='hindi voice silent';try{ss.cancel()}catch(e){}setTimeout(()=>speakLine(L,false),60)}},1500);
+  curU=u;try{ss.resume()}catch(e){}ss.speak(u);
+}
 function kidSay(k){
   const L=Array.isArray(KL[k][0])?KL[k][Math.random()*KL[k].length|0]:KL[k];kidS.caption=L[1];kidS.capT=performance.now();
-  if(!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(vHi?L[0]:L[1]);
-    if(vHi){u.voice=vHi;u.lang=vHi.lang}else if(vEn){u.voice=vEn;u.lang=vEn.lang}else u.lang='en-IN';u.rate=.92;u.pitch=1.15;u.volume=1;speechSynthesis.speak(u)}catch(e){}
+  if(!window.speechSynthesis)return;
+  try{if(!vHi&&!vEn)pickVoices();const ss=speechSynthesis,go=()=>speakLine(L,!!vHi&&!kidDiag.hiBad);
+    if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,90)}else go()}catch(e){kidDiag.err=String(e)}
+}
+function kidDiagText(){
+  if(!kidDiag.ok)return '⚠️ This browser has no voice support. If you opened the link inside WhatsApp or Instagram, tap ⋮ / Share and choose “Open in Chrome” (Android) or “Open in Safari” (iPhone).';
+  const n=speechSynthesis.getVoices().length;
+  if(!n)return '⚠️ No voices found on this phone yet. Try once more in a few seconds, or open the link in Chrome / Safari.';
+  return `Voice: ${kidDiag.voice||(vHi?vHi.name+' (Hindi)':vEn?vEn.name:'default')} · ${kidDiag.started?'spoke ✓':'not heard yet'}${kidDiag.err?' · '+kidDiag.err:''}`;
 }
 // tilt steering: rotate the phone like a steering wheel (works held flat-ish, portrait or landscape)
 const tilt={on:false,ok:false,ang:0,base:null,last:0};
@@ -812,12 +837,13 @@ function kidCarsUI(){
     const c=document.createElement('canvas');c.width=220;c.height=150;const x=c.getContext('2d');const sp=carSprite(m,cols[m]);if(sp){const kk=.3;x.drawImage(sp,110-SPR_OX*SS*kk,146-SPR_OY*SS*kk,sp.width*kk,sp.height*kk)}
     b.appendChild(c);const sp2=document.createElement('span');sp2.textContent=names[m];b.appendChild(sp2);
     b.addEventListener('click',()=>{kidS.car=m;store.set('airRaceKidCar',m);beep(700,.06,'sine',.15);kidCarsUI()});wrap.appendChild(b)}
-  $('kidDiwali').setAttribute('aria-pressed',diwali());$('kidSound').setAttribute('aria-pressed',musicOn);
+  $('kidDiwali').setAttribute('aria-pressed',diwali());
+  $('kidDiag').textContent=kidDiagText();
   $('kidStickers').textContent=kidS.stickers.length?`Stickers collected: ${kidS.stickers.length} ${kidS.stickers.slice(-6).join('')}`:'';
 }
 function showKid(){kid=true;$('start').classList.add('hidden');$('over').classList.add('hidden');$('paused').classList.add('hidden');$('kid').classList.remove('hidden');kidCarsUI()}
 async function kidPlay(practice){
-  ensureAudio();kidSay('start');
+  kidSay('start');ensureAudio();
   await enableTilt();
   try{if(document.documentElement.requestFullscreen&&!document.fullscreenElement)await document.documentElement.requestFullscreen({navigationUI:'hide'});if(screen.orientation&&screen.orientation.lock)await screen.orientation.lock('landscape').catch(()=>{})}catch(e){}
   kid=true;car.model=kidS.car;car.col={gt:'#e8322b',super:'#ffc61a',auto:'#1f8a4c',formula:'#2f6fe0'}[kidS.car];
@@ -2224,7 +2250,7 @@ $('startKid').addEventListener('click',()=>{ensureAudio();showKid()});
 $('kidGo').addEventListener('click',()=>kidPlay(false));
 $('kidPractice').addEventListener('click',()=>kidPlay(true));
 $('kidDiwali').addEventListener('click',()=>{theme=diwali()?'normal':'diwali';store.set('airRaceTheme',theme);night=nightPref||diwali();FW.list=[];resetRace();syncOpts();kidCarsUI()});
-$('kidSound').addEventListener('click',()=>{ensureAudio();setMusic(!musicOn);kidCarsUI()});
+$('kidSound').addEventListener('click',()=>{kidSay('test');ensureAudio();if(!musicOn)setMusic(true);beep(660,.12,'sine',.25,.05);beep(990,.16,'sine',.25,.2);kidCarsUI();setTimeout(kidCarsUI,1800);setTimeout(kidCarsUI,3500)});
 $('kidFlip').addEventListener('click',e=>{e.preventDefault();kidS.flip=!kidS.flip;store.set('airRaceKidFlip',kidS.flip);$('kidFlip').textContent=kidS.flip?'Steering flipped ✓ (tap to undo)':'Steering feels reversed?'});
 $('kidExit').addEventListener('click',e=>{e.preventDefault();kid=false;speedMode=store.get('airRaceSpeed','normal');nitroGest=store.get('airRaceNitro','normal');wkLevel=store.get('airRaceWorkout','off');car=store.get('airRaceCar',{model:'gt',col:'#d7263d'});$('kid').classList.add('hidden');$('start').classList.remove('hidden');resetRace();syncOpts()});
 // big screen-half steering zones + turbo for little thumbs
