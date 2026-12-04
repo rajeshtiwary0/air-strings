@@ -63,9 +63,30 @@ a{color:var(--gold)}
 .stats b{display:block;font:800 19px/1.2 Unbounded,system-ui,sans-serif;white-space:nowrap}
 .stats span{font-size:13px;color:var(--dim)}
 .corner{position:fixed;left:12px;width:44px;height:44px;min-height:0;padding:0;border-radius:12px;background:rgba(12,16,26,.55);display:grid;place-items:center}
+#kid .kcard{max-width:560px;text-align:center;padding:22px 20px}
+.ktitle{font:800 clamp(34px,8vw,52px)/1 Unbounded,system-ui,sans-serif;color:var(--gold);letter-spacing:-.02em}
+.ksub{font-size:clamp(18px,4.5vw,22px);font-weight:800;margin:10px 0 12px;color:var(--ink)}
+.kcars{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:16px}
+.kcars button{padding:6px 4px 8px;border-radius:18px;min-height:0;background:rgba(255,255,255,.07);border:3px solid transparent;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:13px;font-weight:800}
+.kcars button[aria-pressed=true]{border-color:var(--gold);background:rgba(255,200,74,.18)}
+.kcars canvas{width:100%;height:auto}
+.kgo{width:100%;min-height:76px;font-size:clamp(26px,7vw,34px);font-weight:800;border-radius:22px;background:var(--gold);color:#241500;border:0;box-shadow:0 8px 0 #b27a10;animation:kpulse 1.6s ease-in-out infinite}
+@keyframes kpulse{50%{transform:scale(1.04)}}
+@media (prefers-reduced-motion:reduce){.kgo{animation:none}}
+.krow{display:flex;gap:8px;justify-content:center;margin:16px 0 6px;flex-wrap:wrap}
+.kchip{min-height:48px;font-size:17px;font-weight:800;border-radius:24px;padding:0 16px}
+.kchip[aria-pressed=true]{background:var(--gold);color:#241500;border-color:transparent}
+.kadult{font-size:12px;color:var(--dim);margin:10px 0 0;line-height:1.5}.kadult a{color:var(--dim)}
+#kidPad{position:fixed;inset:0;z-index:1;display:grid;grid-template-columns:1fr 1fr;touch-action:none;-webkit-user-select:none;user-select:none}
+#kidPad>div{display:flex;align-items:center;font-size:34px;color:rgba(255,255,255,.28)}
+#kpL{justify-content:flex-start;padding-left:22px!important}#kpR{justify-content:flex-end;padding-right:22px!important}
+#kidPad>div.on{color:rgba(255,220,120,.85)}
+#kpTurbo{position:fixed;right:max(18px,env(safe-area-inset-right));bottom:18px;width:96px;height:96px;border-radius:50%;padding:0;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:34px;line-height:1;background:radial-gradient(circle at 50% 35%,#ffe58a,#ffb300);color:#3a2200;border:4px solid #fff3c4;box-shadow:0 6px 0 #b27a10;z-index:2}
+#kpTurbo b{font-size:14px;margin-top:2px}#kpTurbo.empty{filter:grayscale(.8) brightness(.7)}#kpTurbo.on{transform:scale(.92)}
+@media (max-height:520px){#kid .kcard{padding:12px 16px}.ktitle{font-size:30px}.ksub{margin:4px 0 8px;font-size:16px}.kcars{gap:8px;margin-bottom:10px}.kcars canvas{max-height:64px;width:auto}.kgo{min-height:56px;font-size:26px}.krow{margin:10px 0 2px}.kchip{min-height:40px;font-size:15px}.kadult{font-size:11px;margin-top:6px}}
 #gymBar{position:fixed;left:12px;top:12px;display:flex;gap:8px;z-index:2}#gymBar button{min-height:40px;padding:0 14px;font-size:14px;background:rgba(12,16,26,.6)}
 #pauseBtn{top:12px}#muteBtn{top:62px}#viewBtn{top:112px}
-.corner svg{width:20px;height:20px}
+.corner svg{width:20px;height:20px}.corner{z-index:3}.overlay{z-index:5}
 #touch{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:flex-end;padding:0 14px 16px;pointer-events:none}
 #touch .grp{display:flex;gap:12px;pointer-events:auto}
 #touch button{width:76px;height:76px;min-height:0;padding:0;border-radius:50%;background:rgba(10,14,22,.55);display:grid;place-items:center;font-size:14px;touch-action:none}
@@ -112,6 +133,18 @@ a{color:var(--gold)}
   </div>
 </div>
 
+<div id="kid" class="overlay hidden">
+  <div class="kcard">
+    <div class="ktitle">Air Race</div>
+    <div class="ksub">Apni gaadi chuno</div>
+    <div class="kcars" id="kidCars"></div>
+    <button id="kidGo" class="kgo">▶&nbsp; Chalo!</button>
+    <div class="krow"><button id="kidDiwali" class="kchip">🪔 Diwali</button><button id="kidPractice" class="kchip">🎓 Practice</button><button id="kidSound" class="kchip">🔊 Sound</button></div>
+    <p class="kadult">For grown-ups: turn the sound on. On iPhone, tap <b>Allow</b> when asked about motion, so tilting the phone steers the car (otherwise he can tap the left and right sides of the screen). <span id="kidStickers"></span><br><a href="#" id="kidFlip">Steering feels reversed?</a> · <a href="#" id="kidExit">Grown-up menu</a></p>
+  </div>
+</div>
+<div id="kidPad" class="hidden"><div id="kpL"><span>◀</span></div><div id="kpR"><span>▶</span></div><button id="kpTurbo" aria-label="Turbo">🚀<b>Turbo</b></button></div>
+
 <div id="start" class="overlay">
   <div class="card">
     <h1>Air <span>Race</span></h1>
@@ -145,6 +178,7 @@ a{color:var(--gold)}
     <div class="go">
       <button id="startCam" class="primary">Start with camera</button>
       <button id="startTouch">Play with keys or touch</button>
+      <button id="startKid">👶 Kids mode</button>
       <button id="startGym">Just work out</button>
     </div>
     <p id="status" role="status"></p>
@@ -308,7 +342,7 @@ const inc=(s,d,max)=>{let r=s+d;while(r>=max)r-=max;while(r<0)r+=max;return r};
 let cars=[];
 function makeCars(){
   cars=[];for(const s of segs)s.cars=[];
-  for(let i=0;i<34;i++){
+  for(let i=0;i<(kid?14:34);i++){
     const z=(40+Math.random()*(N-60))*SEG;
     const mum=trackKey==='marine',taxi=mum&&Math.random()<.3,rick=mum&&!taxi&&Math.random()<.25,truck=!mum&&Math.random()<.18,c={z,offset:[-.66,0,.66][Math.random()*3|0]+(Math.random()-.5)*.15,speed:MAXS*(.22+Math.random()*.3),col:truck?['#e8e2d6','#c9472f','#2f6b4f','#3a5fa8'][Math.random()*4|0]:SWATCHES[Math.random()*SWATCHES.length|0],model:truck?'truck':rick?'auto':taxi?'gt':['gt','super','muscle','rally','gt','muscle'][Math.random()*6|0]};if(taxi)c.col='#f2c230';if(rick)c.col='#2f8f46';
     cars.push(c);findSeg(z).cars.push(c);
@@ -488,6 +522,7 @@ function gameOver(){
 }
 function again(){if(gym.on){startGym();return}$('over').classList.add('hidden');$('paused').classList.add('hidden');resetRace();for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');if(mode==='camera')state='wait';else startCountdown()}
 function toMenu(){
+  if(kid){tut.on=false;$('kidPad').classList.add('hidden');musicStop();state='title';showKid();return}
   gym.on=false;$('gymBar').classList.add('hidden');$('overTitle').textContent="Time's up";$('overLabel').textContent='Score';$('again').textContent='Race again';
   $('over').classList.add('hidden');$('paused').classList.add('hidden');$('touch').classList.add('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.add('hidden');
   state='title';musicStop();resetRace();syncOpts();$('start').classList.remove('hidden');
@@ -568,7 +603,7 @@ function carGeom(){const pw=clamp(W*.17,118,235),k=pw/650,base=H-14-(mode==='tou
 
 // ---------- ghost (best lap) ----------
 function sampleAt(arr,key,v){let lo=0,hi=arr.length-1;if(hi<0)return null;if(v<=arr[0][key])return 0;if(v>=arr[hi][key])return hi;while(hi-lo>1){const m=(lo+hi)>>1;if(arr[m][key]<=v)lo=m;else hi=m}return lo+(v-arr[lo][key])/((arr[hi][key]-arr[lo][key])||1)}
-function ghostNow(){
+function ghostNow(){if(kid)return null;
   if(!ghost||state==='title')return null;const lt=raceT-lapStartT;if(lt>ghost.time)return null;
   const s=ghost.s,f=sampleAt(s,0,lt);if(f==null)return null;const i=Math.floor(f),j=Math.min(i+1,s.length-1),p=f-i;
   return{z:inc(lapStartZ,lerp(s[i][1],s[j][1],p),trackLen),x:lerp(s[i][2],s[j][2],p)};
@@ -608,28 +643,31 @@ function update(dt){
   const spct=speed/MAXS,dx=dt*2*spct;
   const kSteer=(keys.has('arrowright')||keys.has('d')||touch.right?1:0)-(keys.has('arrowleft')||keys.has('a')||touch.left?1:0);
   let target=kSteer||(cam.on&&cam.n?cam.steer:0),clearAhead=70;
+  if(kid){const ts=tiltSteer();if(!kSteer&&ts!=null)target=ts;target=clamp(target+kidAssist(pSeg),-1,1);tutTick(dt);kidBreakTick(dt)}
   if(auto){clearAhead=autoLane();target=clamp(pSeg.curve*.3-(px-wk.lane)*1.6,-1,1)} // autopilot keeps lane and dodges traffic
   steer+=(target-steer)*Math.min(1,dt*(kSteer?8:auto?5:12));
   braking=!auto&&(keys.has('arrowdown')||keys.has('s')||touch.brake||(cam.on&&cam.brake));
-  const gas=auto?speed<MAXS*(clearAhead<10?.3:.6):!braking&&(!cam.on||cam.n>0||keys.size>0);
+  const gas=kid?speed<MAXS*(tut.on&&TUT[tut.step]!=='turbo'?.42:.6)||boostOn:auto?speed<MAXS*(clearAhead<10?.3:.6):!braking&&(!cam.on||cam.n>0||keys.size>0);
   const wantN=!auto&&(keys.has(' ')||touch.nitro||(cam.on&&cam.nitro));
+  if(kid&&touch.nitro&&nitro<.05&&!kidS.noT){kidS.noT=1;kidSay('noTurbo')}else if(!touch.nitro)kidS.noT=0;
   boostOn=wantN&&nitro>0&&!braking;if(boostOn)nitro=Math.max(0,nitro-dt*.33);
-  const SPK={chill:[.72,.7],normal:[1,1],fast:[1.08,1.15]}[speedMode]||[1,1],PH=MODELS[car.model].phys,maxS=MAXS*PH.max*SPK[0]*(boostOn?(speedMode==='chill'?1.2:1.35):1);
+  const SPK=kid?[.62,.8]:{chill:[.72,.7],normal:[1,1],fast:[1.08,1.15]}[speedMode]||[1,1],PH=MODELS[car.model].phys,maxS=MAXS*PH.max*SPK[0]*(boostOn?(speedMode==='chill'?1.2:1.35):1);
   pos=inc(pos,dt*speed,trackLen);
   px+=dx*steer*1.1;px-=dx*spct*pSeg.curve*CENT/PH.grip;if(PH.wobble)px+=Math.sin(raceT*6.5)*.004*spct;
   if(braking)speed+=BRK*dt;else if(gas)speed+=ACC*PH.acc*SPK[1]*(boostOn?1.7:1)*dt;else speed+=DEC*dt;
   const off=Math.abs(px)>1;
   if(off&&speed>OFF_LIM*PH.off)speed+=OFF_DEC/PH.off*dt;
-  if(pal.sea&&px<-2.25){speed=MAXS/7;px=-1.9;crash('Splash!');const g=carGeom();emit(g.x-g.pw*.5,g.y-20,30,'#bfe9ff',300,.7,4,80)}
-  if(off&&!auto)for(const s of pSeg.spr){
+  if(pal.sea&&px<-2.25){speed=MAXS/7;px=-1.9;crash('Splash!');if(kid)kidSay('splash');const g=carGeom();emit(g.x-g.pw*.5,g.y-20,30,'#bfe9ff',300,.7,4,80)}
+  if(off&&!auto&&!kid)for(const s of pSeg.spr){
     if(['bush','umbrella','diya','anar','chakri','ladi','tetra','tower','people','rangoli','bomb'].includes(s.type))continue;const sw=({board:1600,lamp:160,chev:400,rock:600,palm:260,kandil:160,deco:1400,house:1300}[s.type]||700)/RW/2;
     if(Math.abs(px-s.offset)<sw/2+.16){speed=MAXS/6;pos=inc(pSeg.p1.w.z,-PLAYER_Z,trackLen);crash('Ouch!');break}
   }
   if(!auto)for(const c of pSeg.cars){
+    if(kid&&speed>c.speed&&Math.abs(px-c.offset)<CARW){speed=c.speed*.8;px+=(px>=c.offset?1:-1)*.3;shakeT=performance.now();noiseHit(.2,700,.35);if(performance.now()-(kidS.bumpT||0)>5000){kidS.bumpT=performance.now();kidSay('bump')}break}
     if(speed>c.speed&&Math.abs(px-c.offset)<CARW){speed=c.speed*(c.speed/speed);pos=inc(c.z,-PLAYER_Z,trackLen);crash('Bump!');break}
   }
   for(const o of pSeg.orbs)if(!o.taken&&Math.abs(px-o.offset)<.3){
-    o.taken=true;nitro=Math.min(1,nitro+.22);score+=50*(PH.orbX||1);stats.orbs++;beep(988,.08,'sine',.18);beep(1480,.12,'sine',.18,.07);
+    o.taken=true;nitro=Math.min(1,nitro+.22);score+=50*(PH.orbX||1);stats.orbs++;if(kid)kidStar();beep(988,.08,'sine',.18);beep(1480,.12,'sine',.18,.07);
     const g=carGeom();emit(g.x,g.top,18,'#ffd34d',220,.6,3.5,60);
   }
   px=clamp(px,-2.5,2.5);speed=clamp(speed,0,maxS);
@@ -646,16 +684,147 @@ function update(dt){
   if(idx!==prevIdx){
     let i=prevIdx;for(let k=0;k<40&&i!==idx;k++){i=(i+1)%N;if(segs[i].cp){
       timeLeft+=15;score+=250;stats.cps++;
-      if(i===0){lap++;for(const s of segs)for(const o of s.orbs)o.taken=false;completeLap()}else say('Checkpoint  +15s','#7dffb2');
+      if(i===0){lap++;for(const s of segs){s.orbs=s.orbs.filter(o=>!o.tut);for(const o of s.orbs)o.taken=false}completeLap();if(kid)kidLap()}else say('Checkpoint  +15s','#7dffb2');
       beep(660,.1,'square',.12);beep(880,.1,'square',.12,.1);beep(1175,.18,'square',.12,.2);emit(W/2,H*.35,30,'#7dffb2',300,.7,3)}}
     prevIdx=idx;
   }
   distAcc+=dt*speed;stats.dist+=dt*speed*M_PER;stats.top=Math.max(stats.top,speed/MAXS*240);
   if(distAcc>2000){score+=Math.floor(distAcc/2000);distAcc%=2000}
   skyOff+=.0006*pSeg.curve*spct;hillOff+=.0012*pSeg.curve*spct;
-  const before=Math.ceil(timeLeft);if(!auto)timeLeft-=dt; // the clock stops while you exercise
+  const before=Math.ceil(timeLeft);if(!auto&&!kid)timeLeft-=dt; // the clock stops while you exercise
   if(timeLeft<=5&&Math.ceil(timeLeft)<before&&timeLeft>0)beep(1200,.06,'square',.1);
   if(timeLeft<=0){timeLeft=0;gameOver()}
+}
+
+// ---------- Kids mode: a talking coach (Hinglish), tilt-to-steer, no clock, no game over, stars and stickers ----------
+let kid=false;
+const kidS={stars:0,stickers:store.get('airRaceKidStickers',[]),flip:store.get('airRaceKidFlip',false),playT:0,breakAsked:false,lastPraise:0,cars:['gt','super','auto','formula'],car:store.get('airRaceKidCar','gt')};
+const STICKERS=['🦁','🐘','🦚','🐯','🚀','🌈','🎈','🪁','🍭','🐵','🦄','🐢','🦒','🐬','🍦','🏆'];
+// voice: a Hindi voice reads the Devanagari line (English words stay English); otherwise an Indian-English voice reads the Roman Hinglish line
+let vHi=null,vEn=null;
+function pickVoices(){try{const vs=speechSynthesis.getVoices();vHi=vs.find(v=>/^hi[-_]?IN/i.test(v.lang))||vs.find(v=>/^hi/i.test(v.lang))||null;vEn=vs.find(v=>/en[-_]IN/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}}
+if(window.speechSynthesis){pickVoices();speechSynthesis.onvoiceschanged=pickVoices}
+const KL={
+  hello:['नमस्ते! चलो, गाड़ी चलाना सीखते हैं!','Namaste! Chalo, gaadi chalaana seekhte hain!'],
+  holdT:['Phone को steering wheel की तरह, दोनों हाथों से पकड़ो।','Phone ko steering wheel ki tarah, dono haathon se pakdo.'],
+  holdP:['Phone को दोनों हाथों से पकड़ो। अंगूठे से screen दबाना है।','Phone ko dono haathon se pakdo. Angoothe se screen dabaana hai.'],
+  leftT:['अब phone को left घुमाओ... left!','Ab phone ko left ghumao... left!'],
+  leftP:['Screen का left side दबा के रखो!','Screen ka left side daba ke rakho!'],
+  rightT:['Great job! अब right घुमाओ!','Great job! Ab right ghumao!'],
+  rightP:['Great job! अब right side दबाओ!','Great job! Ab right side dabao!'],
+  hintL:['इधर, left की तरफ़!','Idhar, left ki taraf!'],hintR:['उधर, right की तरफ़!','Udhar, right ki taraf!'],
+  stars:['वाह! अब चमकते हुए stars पकड़ो!','Waah! Ab chamakte hue stars pakdo!'],
+  turbo:['Great job! अब Turbo button दबाओ... ज़ूम!','Great job! Ab Turbo button dabao... zoom!'],
+  go:['Great job! तुम तो champion हो! चलो, race शुरू!','Great job! Tum toh champion ho! Chalo, race shuru!'],
+  start:['तैयार? चलो!','Taiyaar? Chalo!'],
+  lap:['शाबाश! एक round पूरा! Sticker मिला!','Shabaash! Ek round poora! Sticker mila!'],
+  bump:['Oops! कोई बात नहीं!','Oops! Koi baat nahin!'],
+  splash:['छपाक! पानी में! चलो वापस!','Chhapaak! Paani mein! Chalo wapas!'],
+  noTurbo:['पहले stars पकड़ो, फिर Turbo!','Pehle stars pakdo, phir Turbo!'],
+  rest:['बहुत बढ़िया खेले! थोड़ा break लेते हैं? आँखों को आराम दो।','Bahut badhiya khele! Thoda break lete hain? Aankhon ko aaraam do.'],
+  praise:[['Great job!','Great job!'],['शाबाश!','Shabaash!'],['वाह! क्या बात है!','Waah! Kya baat hai!'],['Super!','Super!'],['Great job! और stars!','Great job! Aur stars!']]
+};
+function kidSay(k){
+  const L=Array.isArray(KL[k][0])?KL[k][Math.random()*KL[k].length|0]:KL[k];kidS.caption=L[1];kidS.capT=performance.now();
+  if(!window.speechSynthesis)return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(vHi?L[0]:L[1]);
+    if(vHi){u.voice=vHi;u.lang=vHi.lang}else if(vEn){u.voice=vEn;u.lang=vEn.lang}else u.lang='en-IN';u.rate=.92;u.pitch=1.15;u.volume=1;speechSynthesis.speak(u)}catch(e){}
+}
+// tilt steering: rotate the phone like a steering wheel (works held flat-ish, portrait or landscape)
+const tilt={on:false,ok:false,ang:0,base:null,last:0};
+function tiltHandler(e){const g=e.accelerationIncludingGravity;if(!g||g.x==null)return;if(Math.hypot(g.x,g.y)<2.5){tilt.ok=false;return}tilt.ok=true;tilt.last=performance.now();const a=Math.atan2(g.x,g.y);tilt.ang=tilt.ang?tilt.ang+((((a-tilt.ang)+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI)*.35:a}
+async function enableTilt(){
+  if(tilt.on)return true;if(typeof DeviceMotionEvent==='undefined'||!('ontouchstart' in window))return false;
+  try{if(DeviceMotionEvent.requestPermission){const r=await DeviceMotionEvent.requestPermission();if(r!=='granted')return false}}catch(e){return false}
+  window.addEventListener('devicemotion',tiltHandler);tilt.on=true;return true;
+}
+function tiltLive(){return tilt.on&&tilt.ok&&performance.now()-tilt.last<600}
+function tiltSteer(){if(!tiltLive())return null;if(tilt.base==null)tilt.base=tilt.ang;let d=tilt.ang-tilt.base;d=((d+Math.PI)%(2*Math.PI)+2*Math.PI)%(2*Math.PI)-Math.PI;d*=kidS.flip?1:-1;d=Math.sign(d)*Math.max(0,Math.abs(d)-.07);return clamp(d/.42,-1,1)}
+// guided first ride
+const tut={on:false,step:0,t:0,hold:0,said:0};
+const TUT=['hello','hold','left','right','stars','turbo','go'];
+function tutStart(){tut.on=true;tut.step=0;tut.t=0;tut.hold=0;tut.hint=0;tutEnter()}
+function tutEnter(){
+  const id=TUT[tut.step],tl=tiltLive();tut.t=0;tut.hold=0;tut.hint=0;
+  if(id==='hello')kidSay('hello');
+  else if(id==='hold'){kidSay(tl?'holdT':'holdP')}
+  else if(id==='left'){tilt.base=tilt.ang||null;kidSay(tl?'leftT':'leftP');tutStars([-.6])}
+  else if(id==='right'){kidSay(tl?'rightT':'rightP');tutStars([.6])}
+  else if(id==='stars'){kidSay('stars');tutStars([-.5,.5,-.5,.5,0])}
+  else if(id==='turbo'){kidSay('turbo');nitro=1}
+  else if(id==='go'){kidSay('go');emit(W/2,H*.35,60,'#ffd34d',380,1,4)}
+}
+function tutStars(offs){const i0=findSeg(pos+PLAYER_Z).i;offs.forEach((o,k)=>{const sg=segs[(i0+22+k*14)%N];sg.orbs.push({offset:o,taken:false,tut:1})})}
+function tutNext(){beep(880,.08,'sine',.2);beep(1320,.12,'sine',.2,.08);const g=carGeom();emit(g.x,g.top,26,'#7dffb2',260,.7,3.5);tut.step++;if(tut.step>=TUT.length){tut.on=false;store.set('airRaceKidTut',true);makeCars();return}tutEnter()}
+function tutTick(dt){
+  if(!tut.on)return;tut.t+=dt;const id=TUT[tut.step];
+  const ok=id==='hello'?tut.t>3.4:id==='hold'?tut.t>3.6:id==='left'?steer<-.45:id==='right'?steer>.45:id==='stars'?tut.got>=3:id==='turbo'?boostOn:tut.t>3.6;
+  if(id==='hold'&&tut.t>3)tilt.base=tilt.ang||null;   // the way he holds it now is "straight"
+  tut.hold=ok?tut.hold+dt:0;
+  if(tut.hold>(id==='left'||id==='right'?.45:.05)){tut.got=0;tutNext();return}
+  if((id==='left'||id==='right')&&tut.t>7*(tut.hint+1)&&tut.hint<2){tut.hint++;kidSay(id==='left'?'hintL':'hintR')}
+  if(id==='turbo'&&tut.t>8*(tut.hint+1)&&tut.hint<2){tut.hint++;kidSay('turbo')}
+  if(tut.t>22&&id!=='go'){tut.got=0;tutNext()}   // never get stuck
+}
+// kid rules hooked into the race
+function kidAssist(pSeg){return pSeg.curve*.2-(Math.abs(px)>.55?(px-Math.sign(px)*.55)*1.6:0)}
+function kidStar(){kidS.stars++;nitro=Math.min(1,nitro+.34);if(tut.on)tut.got=(tut.got||0)+1;const n=performance.now();if(!tut.on&&kidS.stars%5===0&&n-kidS.lastPraise>6000){kidS.lastPraise=n;kidSay('praise')}}
+function kidLap(){const st=STICKERS[kidS.stickers.length%STICKERS.length];kidS.stickers.push(st);store.set('airRaceKidStickers',kidS.stickers.slice(-60));kidS.newSticker={s:st,t:performance.now()};kidSay('lap');
+  for(let i=0;i<5;i++)emit(W*(.15+i*.17),H*.3,40,['#ffd34d','#7dffb2','#ff7ab0','#7fd3ff','#ffb347'][i],420,1.2,4)}
+// HUD for kids: just stars, stickers and the turbo meter, all big
+function drawKidHud(now,sm){
+  const pad=12,bx=64;glass(bx,pad,sm?120:150,sm?54:64,16);
+  ctx.font=`${sm?28:34}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='left';ctx.fillStyle='#fff';ctx.fillText('⭐',bx+10,pad+(sm?39:46));
+  text(String(kidS.stars),bx+(sm?52:62),pad+(sm?39:46),sm?28:34,'#ffd34d','left');
+  const st=kidS.stickers.slice(-5),sw=sm?36:44;if(st.length){const w=st.length*sw+20;glass(W-w-pad,pad,w,sm?54:64,16);ctx.font=`${sm?26:32}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';st.forEach((e,i)=>ctx.fillText(e,W-w-pad+10+sw*(i+.5),pad+(sm?38:45)))}
+  if(kidS.newSticker&&now-kidS.newSticker.t<2600){const t=(now-kidS.newSticker.t)/2600,sc=t<.2?t/.2:1;ctx.save();ctx.globalAlpha=t>.8?(1-t)/.2:1;ctx.translate(W/2,H*.42);ctx.scale(sc,sc);
+    ctx.font=`${sm?90:120}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText(kidS.newSticker.s,0,0);ctx.restore()}
+  const tb=$('kpTurbo');if(tb)tb.classList.toggle('empty',nitro<.05);
+  // caption of what the coach just said (for grown-ups; kids just listen)
+  if(kidS.caption&&now-kidS.capT<4200){ctx.font=`800 ${sm?16:20}px Figtree,system-ui,sans-serif`;const tw=Math.min(W-40,ctx.measureText(kidS.caption).width+36),y=sm?76:92;
+    ctx.globalAlpha=Math.min(1,(4200-(now-kidS.capT))/400);glass(W/2-tw/2,y,tw,sm?40:48,20,.75);text(kidS.caption,W/2,y+(sm?26:31),sm?16:20,'#fff8ee','center','800');ctx.globalAlpha=1}
+  if(tut.on)drawTutPicture(now,sm);
+}
+// the picture coach: a phone (or hands on screen) showing exactly what to do
+function drawTutPicture(now,sm){
+  const id=TUT[tut.step],cx=W/2,cy=sm?H*.52:H*.46,u=sm?32:46,tl=tiltLive();
+  if(id==='hello'||id==='go'){ctx.fillStyle='#fff';ctx.font=`${u*2}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText(id==='go'?'🏁':'🚗',cx,cy+u*.6+Math.sin(now/200)*6);return}
+  if(id==='stars'){ctx.fillStyle='#fff';ctx.font=`${u*1.6}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('⭐',cx,cy+u*.5+Math.sin(now/160)*8);return}
+  if(id==='turbo'){const tb=$('kpTurbo').getBoundingClientRect(),bx=tb.x+tb.width/2,by=tb.y+tb.height/2;ctx.strokeStyle='#ffd34d';ctx.lineWidth=5;ctx.beginPath();ctx.arc(bx,by,60+Math.sin(now/150)*8,0,6.283);ctx.stroke();
+    ctx.fillStyle='#fff';ctx.font=`${u*1.2}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('👇',bx,by-70+Math.sin(now/150)*10);return}
+  if(!tl&&(id==='left'||id==='right')){// tap a side of the screen
+    const sd=id==='left'?-1:1,x=sd<0?W*.18:W*.82,p=(now/700)%1;ctx.fillStyle=`rgba(255,211,77,${.25+.2*Math.sin(now/150)})`;ctx.fillRect(sd<0?0:W/2,0,W/2,H);
+    ctx.fillStyle='#fff';ctx.font=`${u*1.8}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('👆',x,H*.6+(p<.5?0:14));return}
+  // a phone being turned like a steering wheel
+  const a=id==='left'?-.45:id==='right'?.45:0,sw=(id==='hold'?0:1)*Math.sin(Math.min(1,(now/900)%1.6)*Math.PI/2),rot=a*sw;
+  ctx.save();ctx.translate(cx,cy);ctx.rotate(rot);ctx.fillStyle='#22262e';rr(-u*1.5,-u*.8,u*3,u*1.6,u*.22);ctx.fill();ctx.strokeStyle='#ffd34d';ctx.lineWidth=4;ctx.stroke();
+  ctx.fillStyle='#3a6ea5';rr(-u*1.3,-u*.62,u*2.6,u*1.24,u*.12);ctx.fill();
+  ctx.font=`${u*.9}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('🚗',0,u*.32);
+  for(const sx of[-1,1]){ctx.font=`${u*1.1}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.save();ctx.translate(sx*u*1.7,u*.3);ctx.scale(sx<0?-1:1,1);ctx.fillText('🫱',0,0);ctx.restore()}
+  ctx.restore();
+  if(id!=='hold'){ctx.strokeStyle='#ffd34d';ctx.lineWidth=6;ctx.lineCap='round';const sd=id==='left'?-1:1;ctx.beginPath();ctx.arc(cx,cy,u*1.9,-Math.PI/2,-Math.PI/2+sd*.9,sd<0);ctx.stroke();
+    const ea=-Math.PI/2+sd*.9,ex=cx+Math.cos(ea)*u*1.9,ey=cy+Math.sin(ea)*u*1.9;ctx.fillStyle='#ffd34d';ctx.beginPath();ctx.arc(ex,ey,9,0,6.283);ctx.fill();ctx.lineCap='butt'}
+}
+function kidBreakTick(dt){if(!kid||state!=='race')return;kidS.playT+=dt;if(kidS.playT>600&&!kidS.breakAsked){kidS.breakAsked=true;kidSay('rest');pause('Bahut badhiya khele! 🌟 Thoda break? (Press Resume to keep playing.)')}}
+// kid start screen
+function kidCarsUI(){
+  const wrap=$('kidCars');wrap.innerHTML='';const names={gt:'Red',super:'Yellow',auto:'Rickshaw',formula:'F1'},cols={gt:'#e8322b',super:'#ffc61a',auto:'#1f8a4c',formula:'#2f6fe0'};
+  for(const m of kidS.cars){const b=document.createElement('button');b.setAttribute('aria-pressed',m===kidS.car);b.setAttribute('aria-label',names[m]);
+    const c=document.createElement('canvas');c.width=220;c.height=150;const x=c.getContext('2d');const sp=carSprite(m,cols[m]);if(sp){const kk=.3;x.drawImage(sp,110-SPR_OX*SS*kk,146-SPR_OY*SS*kk,sp.width*kk,sp.height*kk)}
+    b.appendChild(c);const sp2=document.createElement('span');sp2.textContent=names[m];b.appendChild(sp2);
+    b.addEventListener('click',()=>{kidS.car=m;store.set('airRaceKidCar',m);beep(700,.06,'sine',.15);kidCarsUI()});wrap.appendChild(b)}
+  $('kidDiwali').setAttribute('aria-pressed',diwali());$('kidSound').setAttribute('aria-pressed',musicOn);
+  $('kidStickers').textContent=kidS.stickers.length?`Stickers collected: ${kidS.stickers.length} ${kidS.stickers.slice(-6).join('')}`:'';
+}
+function showKid(){kid=true;$('start').classList.add('hidden');$('over').classList.add('hidden');$('paused').classList.add('hidden');$('kid').classList.remove('hidden');kidCarsUI()}
+async function kidPlay(practice){
+  ensureAudio();kidSay('start');
+  await enableTilt();
+  try{if(document.documentElement.requestFullscreen&&!document.fullscreenElement)await document.documentElement.requestFullscreen({navigationUI:'hide'});if(screen.orientation&&screen.orientation.lock)await screen.orientation.lock('landscape').catch(()=>{})}catch(e){}
+  kid=true;car.model=kidS.car;car.col={gt:'#e8322b',super:'#ffc61a',auto:'#1f8a4c',formula:'#2f6fe0'}[kidS.car];
+  speedMode='chill';nitroGest='off';wkLevel='off';
+  $('kid').classList.add('hidden');begin('touch');$('touch').classList.add('hidden');$('kidPad').classList.remove('hidden');
+  kidS.stars=0;kidS.playT=0;kidS.breakAsked=false;tilt.base=null;
+  if(practice||!store.get('airRaceKidTut',false)){cars=[];for(const sg of segs)sg.cars=[];state='race';beep(880,.2,'square',.12);tutStart()}
 }
 
 // ---------- render ----------
@@ -1332,7 +1501,7 @@ function render(now,dt){
         else if(t==='people')glows.push({x:sx,y:y0-500*k1,r:600*k1,c:'255,220,160',a:.22*fa});
         else if(t==='bomb'&&now-sp.t<220)glows.push({x:sx,y:y0-200*k1,r:3500*k1,c:'255,240,210',a:(1-(now-sp.t)/220)*.9*fa});}}
     for(const o of s.orbs)if(!o.taken){const sx=s.p1.s.x+k1*o.offset*RW,sy=s.p1.s.y-240*k1+Math.sin(now/200+n)*30*k1,r=Math.max(1.5,110*k1);
-      if(s.p1.s.y<=s.clip+1){const g=ctx.createRadialGradient(sx,sy,r*.2,sx,sy,r*2);g.addColorStop(0,'rgba(255,230,120,.9)');g.addColorStop(1,'rgba(255,200,74,0)');ctx.fillStyle=g;ctx.fillRect(sx-r*2,sy-r*2,r*4,r*4);ctx.beginPath();ctx.arc(sx,sy,r*.7,0,6.283);ctx.fillStyle='#ffd34d';ctx.fill();if(night)glows.push({x:sx,y:sy,r:r*3,c:'255,210,90',a:.4})}}
+      if(s.p1.s.y<=s.clip+1){const g=ctx.createRadialGradient(sx,sy,r*.2,sx,sy,r*2);g.addColorStop(0,'rgba(255,230,120,.9)');g.addColorStop(1,'rgba(255,200,74,0)');ctx.fillStyle=g;ctx.fillRect(sx-r*2,sy-r*2,r*4,r*4);if(kid){starPath(ctx,sx,sy,r*1.1,r*.48,5);ctx.fillStyle='#ffd34d';ctx.fill();ctx.strokeStyle='#fff6c8';ctx.lineWidth=Math.max(1,r*.12);ctx.stroke()}else{ctx.beginPath();ctx.arc(sx,sy,r*.7,0,6.283);ctx.fillStyle='#ffd34d';ctx.fill()}if(night)glows.push({x:sx,y:sy,r:r*3,c:'255,210,90',a:.4})}}
     if(n>nSkip)for(const c of s.cars){const dz=inc(c.z,-camZ,trackLen);if(dz<(fpp?520:160))continue;const p=(c.z%SEG)/SEG,k=lerp(s.p1.s.scale,s.p2.s.scale,p)*W/2,cx=lerp(s.p1.s.x,s.p2.s.x,p)+k*c.offset*RW,cy=lerp(s.p1.s.y,s.p2.s.y,p);
       if(withSprite(cx,cy,k,s.clip,680,()=>blitCar(ctx,c.model,c.col))&&night&&cy<=s.clip+2)for(const[lx,ly,lr]of carLights(c.model))glows.push({x:cx+lx*k,y:cy+ly*k,r:lr*2.6*k,c:'255,40,40',a:.6*fa})}
     if(gh&&s===ghSeg&&n>nSkip&&inc(gh.z,-camZ,trackLen)>=(fpp?520:160)){const p=(gh.z%SEG)/SEG,k=lerp(s.p1.s.scale,s.p2.s.scale,p)*W/2,cx=lerp(s.p1.s.x,s.p2.s.x,p)+k*gh.x*RW,cy=lerp(s.p1.s.y,s.p2.s.y,p);
@@ -1784,6 +1953,8 @@ function drawWorkout(now,sm,big){
 function drawHud(now){
   if(state==='title')return;
   const sm=W<600||H<430,pad=12;
+  if(kid){drawKidHud(now,sm);if(msg&&now-msg.t<1400&&!/Checkpoint|Lap|best/i.test(msg.text)){const a=1-(now-msg.t)/1400;ctx.globalAlpha=a;shadowText(msg.text,W/2,H*.62,sm?22:30,msg.col);ctx.globalAlpha=1}
+    if(state==='count'){const c=3-Math.floor((now-countT)/800);if(c>0)shadowText(String(c),W/2,H*.45,sm?90:120,'#ffd34d')}return}
   const scw=W<420?100:sm?118:156,sch=sm?58:72;glass(64,pad,scw,sch);
   text('SCORE',76,pad+(sm?17:21),sm?10:11,'rgba(255,248,238,.7)','left','700');
   text(score.toLocaleString(),76,pad+(sm?39:48),sm?19:25,'#fff8ee','left');
@@ -2044,10 +2215,23 @@ $('gDone').addEventListener('click',()=>{car={model:ORDER[gIdx],col:gCol};store.
 $('gBack').addEventListener('click',closeGarage);
 addEventListener('keydown',e=>{if(!gOpen)return;if(e.key==='ArrowLeft')pickModel(gIdx-1);else if(e.key==='ArrowRight')pickModel(gIdx+1);else if(e.key==='Escape')closeGarage();else if(e.key==='Enter')$('gDone').click();e.stopImmediatePropagation()},true);
 function begin(m){
+  if(!kid)$('kidPad').classList.add('hidden');
   mode=m;$('start').classList.add('hidden');for(const id of['pauseBtn','muteBtn','viewBtn'])$(id).classList.remove('hidden');resetRace();
   if(m==='touch'){$('touch').classList.remove('hidden');cam.on=false;Object.assign(cam,{n:0,hands:[],steer:0,brake:false,nitro:false,lost:0,pausedByHands:false});startCountdown()}else{$('touch').classList.add('hidden');cam.on=true;state='wait'}
 }
 $('startTouch').addEventListener('click',()=>{ensureAudio();begin('touch')});
+$('startKid').addEventListener('click',()=>{ensureAudio();showKid()});
+$('kidGo').addEventListener('click',()=>kidPlay(false));
+$('kidPractice').addEventListener('click',()=>kidPlay(true));
+$('kidDiwali').addEventListener('click',()=>{theme=diwali()?'normal':'diwali';store.set('airRaceTheme',theme);night=nightPref||diwali();FW.list=[];resetRace();syncOpts();kidCarsUI()});
+$('kidSound').addEventListener('click',()=>{ensureAudio();setMusic(!musicOn);kidCarsUI()});
+$('kidFlip').addEventListener('click',e=>{e.preventDefault();kidS.flip=!kidS.flip;store.set('airRaceKidFlip',kidS.flip);$('kidFlip').textContent=kidS.flip?'Steering flipped ✓ (tap to undo)':'Steering feels reversed?'});
+$('kidExit').addEventListener('click',e=>{e.preventDefault();kid=false;speedMode=store.get('airRaceSpeed','normal');nitroGest=store.get('airRaceNitro','normal');wkLevel=store.get('airRaceWorkout','off');car=store.get('airRaceCar',{model:'gt',col:'#d7263d'});$('kid').classList.add('hidden');$('start').classList.remove('hidden');resetRace();syncOpts()});
+// big screen-half steering zones + turbo for little thumbs
+for(const[id,key]of[['kpL','left'],['kpR','right'],['kpTurbo','nitro']]){const el=$(id);
+  const on=e=>{e.preventDefault();ensureAudio();touch[key]=true;el.classList.add('on')},off=e=>{touch[key]=false;el.classList.remove('on')};
+  el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('pointerleave',off)}
+if(new URLSearchParams(location.search).has('kid'))showKid();
 async function openCamera(b,then){
   ensureAudio();b.disabled=true;
   if(landmarker&&video.readyState>=2){b.disabled=false;then();return}
