@@ -698,6 +698,7 @@ function update(dt){
 
 // ---------- Kids mode: a talking coach (Hinglish), tilt-to-steer, no clock, no game over, stars and stickers ----------
 let kid=false;
+const kbd=!('ontouchstart' in window)&&matchMedia('(pointer:fine)').matches;   // laptop or desktop: teach the arrow keys
 const kidS={hindi:store.get('airRaceKidHindi',false),stars:0,stickers:store.get('airRaceKidStickers',[]),flip:store.get('airRaceKidFlip',false),playT:0,breakAsked:false,lastPraise:0,cars:['gt','super','auto','formula'],car:store.get('airRaceKidCar','gt')};
 const STICKERS=['🦁','🐘','🦚','🐯','🚀','🌈','🎈','🪁','🍭','🐵','🦄','🐢','🦒','🐬','🍦','🏆'];
 // voice: a Hindi voice reads the Devanagari line (English words stay English); otherwise an Indian-English voice reads the Roman Hinglish line
@@ -710,6 +711,10 @@ const KL={
   holdT:['Phone को steering wheel की तरह, दोनों हाथों से पकड़ो।','Phone ko steering wheel ki tarah, dono haathon se pakdo.'],
   holdP:['Phone को दोनों हाथों से पकड़ो। अंगूठे से screen दबाना है।','Phone ko dono haathon se pakdo. Angoothe se screen dabaana hai.'],
   leftT:['अब phone को left घुमाओ... left!','Ab phone ko left ghumao... left!'],
+  holdK:['Keyboard पर arrow keys ढूँढो। इनसे गाड़ी चलेगी!','Keyboard par arrow keys dhoondho. Inse gaadi chalegi!'],
+  leftK:['Left arrow key दबा के रखो!','Left arrow key daba ke rakho!'],
+  rightK:['Great job! अब right arrow key दबाओ!','Great job! Ab right arrow key dabao!'],
+  turboK:['Great job! अब Space bar दबाओ... ज़ूम!','Great job! Ab space bar dabao... zoom!'],
   leftP:['Screen का left side दबा के रखो!','Screen ka left side daba ke rakho!'],
   rightT:['Great job! अब right घुमाओ!','Great job! Ab right ghumao!'],
   rightP:['Great job! अब right side दबाओ!','Great job! Ab right side dabao!'],
@@ -772,11 +777,11 @@ function tutStart(){tut.on=true;tut.step=0;tut.t=0;tut.hold=0;tut.hint=0;tutEnte
 function tutEnter(){
   const id=TUT[tut.step],tl=tiltLive();tut.t=0;tut.hold=0;tut.hint=0;
   if(id==='hello')kidSay('hello');
-  else if(id==='hold'){kidSay(tl?'holdT':'holdP')}
-  else if(id==='left'){tilt.base=tilt.ang||null;kidSay(tl?'leftT':'leftP');tutStars([-.6])}
-  else if(id==='right'){kidSay(tl?'rightT':'rightP');tutStars([.6])}
+  else if(id==='hold'){kidSay(tl?'holdT':kbd?'holdK':'holdP')}
+  else if(id==='left'){tilt.base=tilt.ang||null;kidSay(tl?'leftT':kbd?'leftK':'leftP');tutStars([-.6])}
+  else if(id==='right'){kidSay(tl?'rightT':kbd?'rightK':'rightP');tutStars([.6])}
   else if(id==='stars'){kidSay('stars');tutStars([-.5,.5,-.5,.5,0])}
-  else if(id==='turbo'){kidSay('turbo');nitro=1}
+  else if(id==='turbo'){kidSay(kbd?'turboK':'turbo');nitro=1}
   else if(id==='go'){kidSay('go');emit(W/2,H*.35,60,'#ffd34d',380,1,4)}
 }
 function tutStars(offs){const i0=findSeg(pos+PLAYER_Z).i;offs.forEach((o,k)=>{const sg=segs[(i0+22+k*14)%N];sg.orbs.push({offset:o,taken:false,tut:1})})}
@@ -788,7 +793,7 @@ function tutTick(dt){
   tut.hold=ok?tut.hold+dt:0;
   if(tut.hold>(id==='left'||id==='right'?.45:.05)){tut.got=0;tutNext();return}
   if((id==='left'||id==='right')&&tut.t>7*(tut.hint+1)&&tut.hint<2){tut.hint++;kidSay(id==='left'?'hintL':'hintR')}
-  if(id==='turbo'&&tut.t>8*(tut.hint+1)&&tut.hint<2){tut.hint++;kidSay('turbo')}
+  if(id==='turbo'&&tut.t>8*(tut.hint+1)&&tut.hint<2){tut.hint++;kidSay(kbd?'turboK':'turbo')}
   if(tut.t>22&&id!=='go'){tut.got=0;tutNext()}   // never get stuck
 }
 // kid rules hooked into the race
@@ -815,8 +820,14 @@ function drawTutPicture(now,sm){
   const id=TUT[tut.step],cx=W/2,cy=sm?H*.52:H*.46,u=sm?32:46,tl=tiltLive();
   if(id==='hello'||id==='go'){ctx.fillStyle='#fff';ctx.font=`${u*2}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText(id==='go'?'🏁':'🚗',cx,cy+u*.6+Math.sin(now/200)*6);return}
   if(id==='stars'){ctx.fillStyle='#fff';ctx.font=`${u*1.6}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('⭐',cx,cy+u*.5+Math.sin(now/160)*8);return}
-  if(id==='turbo'){const tb=$('kpTurbo').getBoundingClientRect(),bx=tb.x+tb.width/2,by=tb.y+tb.height/2;ctx.strokeStyle='#ffd34d';ctx.lineWidth=5;ctx.beginPath();ctx.arc(bx,by,60+Math.sin(now/150)*8,0,6.283);ctx.stroke();
+  if(id==='turbo'&&!kbd){const tb=$('kpTurbo').getBoundingClientRect(),bx=tb.x+tb.width/2,by=tb.y+tb.height/2;ctx.strokeStyle='#ffd34d';ctx.lineWidth=5;ctx.beginPath();ctx.arc(bx,by,60+Math.sin(now/150)*8,0,6.283);ctx.stroke();
     ctx.fillStyle='#fff';ctx.font=`${u*1.2}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('👇',bx,by-70+Math.sin(now/150)*10);return}
+  if(kbd&&(id==='hold'||id==='left'||id==='right'||id==='turbo')){// draw the keys to press
+    const key=(x,y,w,lab,hot)=>{const h=u*1.1,pr=hot&&((now/450)%1)<.5;ctx.fillStyle=hot?'#ffd34d':'rgba(255,255,255,.85)';rr(x-w/2,y-h/2+(pr?5:0),w,h,u*.18);ctx.fill();ctx.fillStyle='rgba(0,0,0,.25)';rr(x-w/2,y+h/2-6+(pr?5:0),w,6,3);ctx.fill();
+      ctx.fillStyle='#241500';ctx.font=`800 ${u*.55}px Figtree,system-ui,sans-serif`;ctx.textAlign='center';ctx.fillText(lab,x,y+u*.2+(pr?5:0))};
+    if(id==='turbo')key(cx,cy,u*5,'space',true);
+    else{const k=u*1.25;key(cx-k,cy+k*.55,u*1.1,'◀',id==='left');key(cx,cy+k*.55,u*1.1,'▼',false);key(cx+k,cy+k*.55,u*1.1,'▶',id==='right');key(cx,cy-k*.5,u*1.1,'▲',false)}
+    return}
   if(!tl&&(id==='left'||id==='right')){// tap a side of the screen
     const sd=id==='left'?-1:1,x=sd<0?W*.18:W*.82,p=(now/700)%1;ctx.fillStyle=`rgba(255,211,77,${.25+.2*Math.sin(now/150)})`;ctx.fillRect(sd<0?0:W/2,0,W/2,H);
     ctx.fillStyle='#fff';ctx.font=`${u*1.8}px system-ui,"Apple Color Emoji","Segoe UI Emoji",sans-serif`;ctx.textAlign='center';ctx.fillText('👆',x,H*.6+(p<.5?0:14));return}
