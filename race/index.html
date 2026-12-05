@@ -140,7 +140,7 @@ a{color:var(--gold)}
     <div class="kcars" id="kidCars"></div>
     <button id="kidGo" class="kgo">▶&nbsp; Chalo!</button>
     <div class="krow"><button id="kidDiwali" class="kchip">🪔 Diwali</button><button id="kidPractice" class="kchip">🎓 Practice</button><button id="kidSound" class="kchip">🔊 Test sound</button></div>
-    <p class="kadult">For grown-ups: tap <b>🔊 Test sound</b> first — you should hear “Namaste!”. Turn the volume up; on iPhone also flip the side switch off Silent. Open the link in Chrome or Safari (not inside WhatsApp). On iPhone, tap <b>Allow</b> when asked about motion, so tilting the phone steers the car (otherwise he can tap the left and right sides of the screen). <span id="kidStickers"></span><br><b id="kidDiag"></b><br><a href="#" id="kidFlip">Steering feels reversed?</a> · <a href="#" id="kidExit">Grown-up menu</a></p>
+    <p class="kadult">For grown-ups: tap <b>🔊 Test sound</b> first — you should hear “Namaste!”. Turn the volume up; on iPhone also flip the side switch off Silent. Open the link in Chrome or Safari (not inside WhatsApp). On iPhone, tap <b>Allow</b> when asked about motion, so tilting the phone steers the car (otherwise he can tap the left and right sides of the screen). <span id="kidStickers"></span><br><b id="kidDiag"></b><br><a href="#" id="kidHindi">Try the Hindi voice</a> · <a href="#" id="kidFlip">Steering feels reversed?</a> · <a href="#" id="kidExit">Grown-up menu</a></p>
   </div>
 </div>
 <div id="kidPad" class="hidden"><div id="kpL"><span>◀</span></div><div id="kpR"><span>▶</span></div><button id="kpTurbo" aria-label="Turbo">🚀<b>Turbo</b></button></div>
@@ -698,11 +698,11 @@ function update(dt){
 
 // ---------- Kids mode: a talking coach (Hinglish), tilt-to-steer, no clock, no game over, stars and stickers ----------
 let kid=false;
-const kidS={stars:0,stickers:store.get('airRaceKidStickers',[]),flip:store.get('airRaceKidFlip',false),playT:0,breakAsked:false,lastPraise:0,cars:['gt','super','auto','formula'],car:store.get('airRaceKidCar','gt')};
+const kidS={hindi:store.get('airRaceKidHindi',false),stars:0,stickers:store.get('airRaceKidStickers',[]),flip:store.get('airRaceKidFlip',false),playT:0,breakAsked:false,lastPraise:0,cars:['gt','super','auto','formula'],car:store.get('airRaceKidCar','gt')};
 const STICKERS=['🦁','🐘','🦚','🐯','🚀','🌈','🎈','🪁','🍭','🐵','🦄','🐢','🦒','🐬','🍦','🏆'];
 // voice: a Hindi voice reads the Devanagari line (English words stay English); otherwise an Indian-English voice reads the Roman Hinglish line
 let vHi=null,vEn=null;
-function pickVoices(){try{const vs=speechSynthesis.getVoices();vHi=vs.find(v=>/^hi[-_]?IN/i.test(v.lang))||vs.find(v=>/^hi/i.test(v.lang))||null;vEn=vs.find(v=>/en[-_]IN/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}}
+function pickVoices(){try{const vs=speechSynthesis.getVoices();vHi=vs.find(v=>/^hi[-_]?IN/i.test(v.lang))||vs.find(v=>/^hi/i.test(v.lang))||null;vEn=vs.find(v=>/en[-_]IN/i.test(v.lang)&&/female|veena|google|heera/i.test(v.name))||vs.find(v=>/en[-_]IN/i.test(v.lang))||vs.find(v=>/^en[-_](GB|US)/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null}catch(e){}}
 if(window.speechSynthesis){pickVoices();speechSynthesis.onvoiceschanged=()=>{pickVoices();const k=document.getElementById('kid');if(k&&!k.classList.contains('hidden')&&typeof kidCarsUI==='function')kidCarsUI()}}
 const KL={
   hello:['नमस्ते! चलो, गाड़ी चलाना सीखते हैं!','Namaste! Chalo, gaadi chalaana seekhte hain!'],
@@ -732,9 +732,10 @@ const KL={
 const kidDiag={ok:!!window.speechSynthesis,started:0,err:'',voice:'',hiBad:false};
 let curU=null;
 function duck(on){try{if(master)master.gain.setTargetAtTime(on?.28:.9,AC.currentTime,.06)}catch(e){}}
+const cleanSay=t=>t.replace(/\.\.\.|…/g,', ').replace(/[!।]+/g,'. ').replace(/[\u{1F300}-\u{1FAFF}\u2600-\u27BF]/gu,'').replace(/\s+/g,' ').trim();
 function speakLine(L,useHi){
-  const ss=speechSynthesis,u=new SpeechSynthesisUtterance(useHi?L[0]:L[1]),v=useHi?vHi:vEn;
-  if(v){u.voice=v;u.lang=v.lang}else u.lang=useHi?'hi-IN':'en-IN';u.rate=.92;u.pitch=1.15;u.volume=1;
+  const ss=speechSynthesis,u=new SpeechSynthesisUtterance(cleanSay(useHi?L[0]:L[1])),v=useHi?vHi:vEn;
+  if(v){try{u.voice=v}catch(e){}u.lang=v.lang}else u.lang=useHi?'hi-IN':'en-IN';u.rate=.92;u.pitch=1.15;u.volume=1;
   let started=false;kidDiag.voice=(v?v.name+' ('+v.lang+')':'default '+u.lang);
   u.onstart=()=>{started=true;kidDiag.started++;kidDiag.err='';duck(true)};
   u.onend=()=>duck(false);
@@ -745,7 +746,7 @@ function speakLine(L,useHi){
 function kidSay(k){
   const L=Array.isArray(KL[k][0])?KL[k][Math.random()*KL[k].length|0]:KL[k];kidS.caption=L[1];kidS.capT=performance.now();
   if(!window.speechSynthesis)return;
-  try{if(!vHi&&!vEn)pickVoices();const ss=speechSynthesis,go=()=>speakLine(L,!!vHi&&!kidDiag.hiBad);
+  try{if(!vHi&&!vEn)pickVoices();const ss=speechSynthesis,go=()=>speakLine(L,kidS.hindi&&!!vHi&&!kidDiag.hiBad);
     if(ss.speaking||ss.pending){ss.cancel();setTimeout(go,90)}else go()}catch(e){kidDiag.err=String(e)}
 }
 function kidDiagText(){
@@ -838,7 +839,7 @@ function kidCarsUI(){
     b.appendChild(c);const sp2=document.createElement('span');sp2.textContent=names[m];b.appendChild(sp2);
     b.addEventListener('click',()=>{kidS.car=m;store.set('airRaceKidCar',m);beep(700,.06,'sine',.15);kidCarsUI()});wrap.appendChild(b)}
   $('kidDiwali').setAttribute('aria-pressed',diwali());
-  $('kidDiag').textContent=kidDiagText();
+  $('kidDiag').textContent=kidDiagText();$('kidHindi').textContent=kidS.hindi?'Back to the Hinglish voice':'Try the Hindi voice';
   $('kidStickers').textContent=kidS.stickers.length?`Stickers collected: ${kidS.stickers.length} ${kidS.stickers.slice(-6).join('')}`:'';
 }
 function showKid(){kid=true;$('start').classList.add('hidden');$('over').classList.add('hidden');$('paused').classList.add('hidden');$('kid').classList.remove('hidden');kidCarsUI()}
@@ -2251,6 +2252,7 @@ $('kidGo').addEventListener('click',()=>kidPlay(false));
 $('kidPractice').addEventListener('click',()=>kidPlay(true));
 $('kidDiwali').addEventListener('click',()=>{theme=diwali()?'normal':'diwali';store.set('airRaceTheme',theme);night=nightPref||diwali();FW.list=[];resetRace();syncOpts();kidCarsUI()});
 $('kidSound').addEventListener('click',()=>{kidSay('test');ensureAudio();if(!musicOn)setMusic(true);beep(660,.12,'sine',.25,.05);beep(990,.16,'sine',.25,.2);kidCarsUI();setTimeout(kidCarsUI,1800);setTimeout(kidCarsUI,3500)});
+$('kidHindi').addEventListener('click',e=>{e.preventDefault();kidS.hindi=!kidS.hindi;kidDiag.hiBad=false;store.set('airRaceKidHindi',kidS.hindi);kidSay('test');kidCarsUI();setTimeout(kidCarsUI,2500)});
 $('kidFlip').addEventListener('click',e=>{e.preventDefault();kidS.flip=!kidS.flip;store.set('airRaceKidFlip',kidS.flip);$('kidFlip').textContent=kidS.flip?'Steering flipped ✓ (tap to undo)':'Steering feels reversed?'});
 $('kidExit').addEventListener('click',e=>{e.preventDefault();kid=false;speedMode=store.get('airRaceSpeed','normal');nitroGest=store.get('airRaceNitro','normal');wkLevel=store.get('airRaceWorkout','off');car=store.get('airRaceCar',{model:'gt',col:'#d7263d'});$('kid').classList.add('hidden');$('start').classList.remove('hidden');resetRace();syncOpts()});
 // big screen-half steering zones + turbo for little thumbs
